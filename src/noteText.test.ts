@@ -385,3 +385,30 @@ describe("images in the list and on cards (ADR 0038)", () => {
     expect(JSON.stringify(cardLines(`# Trip\n\n${link}\nText`, "Trip"))).not.toContain("assets");
   });
 });
+
+describe("a table in an excerpt (ADR 0060)", () => {
+  const text = "# Plan\n\n| Item | Who |\n|---|:-:|\n| Tent | Sam |\n|  | Kim |\n| a \\| b |  |\n";
+
+  it("reads as its cells, without the delimiter row", () => {
+    expect(noteExcerpt(text, "Plan")).toBe("Item · Who · Tent · Sam · Kim · a | b");
+    expect(noteLines(text, "Plan", 2)).toEqual(["Item · Who", "Tent · Sam"]);
+    expect(cardLines(text, "Plan", 2)).toEqual([
+      { kind: "text", text: "Item · Who" },
+      { kind: "text", text: "Tent · Sam" },
+    ]);
+  });
+
+  it("leaves bars in code and prose alone", () => {
+    expect(noteExcerpt("```\n| a |\n|---|\n```\ndu . | sort", "x")).toBe("| a | du . | sort");
+    expect(plainExcerpt("du -ah . | sort -rh | head", "x")).toBe("du -ah . | sort -rh | head");
+  });
+
+  it("reads as cells in a search hit, which is one line", () => {
+    expect(plainExcerpt("Plan | Item | Who | |---|---| | Tent | Sam |", "Plan")).toBe(
+      "Item · Who · Tent · Sam",
+    );
+    expect(plainExcerpt("…| Tent | Sam | | Stove | Kim |…", "x")).toBe(
+      "… · Tent · Sam · Stove · Kim · …",
+    );
+  });
+});

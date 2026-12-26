@@ -116,6 +116,9 @@ windows-core = "0.62"
 # Locked notes (ADR 0053), bindings only: `Security_*` and `Win32_System_WinRT` for Windows Hello
 # and the check of its signatures (`hello.rs`), `Win32_System_RemoteDesktop` and
 # `Win32_System_Power` for a locked screen and standby (`session_lock.rs`).
+# A part of the screen as a note (`screen_clip.rs`, ADR 0066): `Win32_Graphics_Gdi` copies the
+# screen, `Win32_System_LibraryLoader` names the module of the selection window's class; bindings
+# only, no new crate.
 windows = { version = "0.62", features = [
   "Data_Xml_Dom",
   "Foundation",
@@ -134,6 +137,7 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Gdi",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_LibraryLoader",
   "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_System_RemoteDesktop",

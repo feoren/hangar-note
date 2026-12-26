@@ -24,6 +24,9 @@ use crate::service::{NotesService, ServiceError};
 
 /// The most text one note from the clipboard takes: a captured text's limit.
 pub const MAX_CLIP_BYTES: usize = crate::cli::MAX_CAPTURE_BYTES;
+/// Presses of the inbox's combination closer together than this are one: a bounce, never two
+/// things copied one after the other (ADR 0068).
+pub const INBOX_GAP: Duration = Duration::from_millis(250);
 /// Presses of the key combination closer together than this are one, so a bounce or a held key
 /// never makes two notes of the same text.
 pub const CLIP_GAP: Duration = Duration::from_secs(1);
@@ -260,8 +263,13 @@ pub struct ClipGate(Mutex<Option<Instant>>);
 impl ClipGate {
     /// Whether the press at `now` may act; a refused one does not move the gap.
     pub fn pass(&self, now: Instant) -> bool {
+        self.pass_after(now, CLIP_GAP)
+    }
+
+    /// [`Self::pass`] with a gap of its own.
+    pub fn pass_after(&self, now: Instant, gap: Duration) -> bool {
         let mut last = lock(&self.0);
-        if last.is_some_and(|at| now.saturating_duration_since(at) < CLIP_GAP) {
+        if last.is_some_and(|at| now.saturating_duration_since(at) < gap) {
             return false;
         }
         *last = Some(now);
@@ -435,5 +443,10 @@ mod tests {
         assert!(!gate.pass(start + Duration::from_millis(400)));
         assert!(!gate.pass(start + Duration::from_millis(999)));
         assert!(gate.pass(start + CLIP_GAP));
+        // The inbox takes a second thing copied right after the first.
+        let inbox = ClipGate::default();
+        assert!(inbox.pass_after(start, INBOX_GAP));
+        assert!(!inbox.pass_after(start + Duration::from_millis(100), INBOX_GAP));
+        assert!(inbox.pass_after(start + INBOX_GAP, INBOX_GAP));
     }
 }

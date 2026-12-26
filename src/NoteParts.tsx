@@ -2,9 +2,11 @@
 // list row with its menu, the open note as a page, the note on the desktop, the held draft and
 // the footer's save state. They render what useNotesArea.tsx offers and hold no logic of their own.
 
+import { TaskBoard } from "./TaskBoardView";
 import { ChatButton, NoteChat } from "./NoteChat";
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { LayoutGlyph } from "./LayoutGlyph";
 import { rowCategories, rowDots } from "./categories";
 import {
   noteTone,
@@ -27,9 +29,11 @@ import {
   CloudCheckIcon,
   DesktopHiddenIcon,
   ImageTextIcon,
+  InboxIcon,
   DesktopIcon,
   EyeIcon,
   LockIcon,
+  MergeIcon,
   PaletteIcon,
   PinIcon,
   PlusIcon,
@@ -39,12 +43,20 @@ import {
   TrashIcon,
 } from "./icons";
 import { FilterSuggestionList } from "./FilterSuggestions";
+import { fillFiles } from "./fileCardView";
+import { openFile } from "./noteFiles";
 import { fillImages } from "./noteImageView";
 import { noteKey } from "./notes";
+import { NoteOutline } from "./NoteOutline";
 import { MAX_SEARCH_CHARS } from "./quickSearch";
+import { SaveSearchButton, SaveSearchForm } from "./SaveSearch";
 import { SharedGroup } from "./SharedGroup";
 import { useFilterSuggestions } from "./useFilterSuggestions";
+import { SnoozeMark } from "./SnoozeMark";
 import { PLATFORM, type NotesModel, type Row } from "./useNotesArea";
+import { endsComposition } from "./shortcuts";
+import { SymbolMark } from "./symbolIcons";
+import { NotePicture } from "./NotePicture";
 
 /** The note's color as a thin edge (a row, the top of the open note, a card's strip). */
 export function edgeStyle(color: NoteColor, theme: Theme): Record<string, string> {
@@ -55,6 +67,7 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
   const { t, query } = m;
   const suggestions = useFilterSuggestions(query, m.setQuery, m.filterNames);
   const helpId = `${suggestions.listId}-help`;
+  const saved = m.savedSearches;
   return (
     <div className="search-wrap">
       <label className="search">
@@ -76,9 +89,11 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
           aria-describedby={helpId}
           maxLength={MAX_SEARCH_CHARS}
           onChange={(event) => {
-            m.setQuery(event.currentTarget.value);
+            // A search is one line: a pasted tab or line separator would not be saved.
+            m.setQuery(event.currentTarget.value.replace(/[\p{Cc}\u2028\u2029]/gu, " "));
           }}
           onKeyDown={(event) => {
+            if (endsComposition(event.nativeEvent)) return;
             if (suggestions.onKeyDown(event)) return;
             if (event.key === "Escape" && query !== "") {
               event.preventDefault();
@@ -89,6 +104,7 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
             }
           }}
         />
+        {query.trim() !== "" && <SaveSearchButton m={m} />}
         {query !== "" && (
           <button
             type="button"
@@ -107,7 +123,11 @@ export function SearchField({ m, placeholder }: { m: NotesModel; placeholder?: s
       <span id={helpId} className="sr-only">
         {t("search.filtersTip")}
       </span>
-      <FilterSuggestionList s={suggestions} t={t} className="filter-suggestions" />
+      {saved.naming !== null && saved.naming === query.trim() ? (
+        <SaveSearchForm m={m} />
+      ) : (
+        <FilterSuggestionList s={suggestions} t={t} className="filter-suggestions" />
+      )}
     </div>
   );
 }
@@ -155,7 +175,7 @@ export function ListMessages({ m }: { m: NotesModel }) {
       {/* An empty area while others hold notes: one sentence and the way to start one here. */}
       {!searching && !listFailed && list !== null && allRows.length === 0 && (
         <div className="notes-empty">
-          <p>{emptyAreaText(m)}</p>
+          <p>{m.allAway ? t("later.allAway") : emptyAreaText(m)}</p>
           {m.canCreate && (
             <button type="button" className="secondary-button" onClick={m.newNote}>
               <PlusIcon size={14} />
@@ -358,8 +378,16 @@ export function Progress({
   total: number;
 }) {
   const text = m.progressText({ done, total });
+  // A full bar and an open one differ by shape too: a finished list shows a check mark instead.
+  const complete = done === total;
+  const bar: Record<string, string> = { "--done": `${String(Math.round((done / total) * 100))}%` };
   return (
-    <span className={done === total ? "note-progress complete" : "note-progress"} title={text}>
+    <span className={complete ? "note-progress complete" : "note-progress"} title={text}>
+      {complete ? (
+        <CheckIcon size={12} />
+      ) : (
+        <span className="note-progress-bar" style={bar} aria-hidden="true" />
+      )}
       <span aria-hidden="true">
         {done}/{total}
       </span>
@@ -390,8 +418,10 @@ export function RowMeta({
   const { t } = m;
   const progress = row.progress !== null && row.progress.total > 0 ? row.progress : null;
   const time = row.updatedAt === null ? "" : relativeTime(row.updatedAt, m.now, m.language);
+  const placement = m.side.placementOf(row);
   return (
     <>
+      {placement !== null && <LayoutGlyph placement={placement} />}
       {m.selection.isSelected(row) && (
         <span className="note-row-mark note-row-selected" title={t("selection.selected")}>
           <CheckIcon size={14} />
@@ -404,12 +434,19 @@ export function RowMeta({
           <span className="sr-only">{t("pin.pinned")}</span>
         </span>
       )}
+      {row.inbox === true && (
+        <span className="note-row-mark" title={t("inbox.mark")}>
+          <InboxIcon size={14} />
+          <span className="sr-only">{t("inbox.mark")}</span>
+        </span>
+      )}
       {row.archived && (
         <span className="note-row-mark" title={t("archive.mark")}>
           <ArchiveIcon size={14} />
           <span className="sr-only">{t("archive.mark")}</span>
         </span>
       )}
+      <SnoozeMark t={t} language={m.language} now={m.now} snooze={row.snooze} />
       {row.fromImage === true && (
         <span className="note-row-mark" title={t("imageText.found")}>
           <ImageTextIcon size={14} />
@@ -514,6 +551,8 @@ interface RowProps {
   row: Row;
   index: number;
   tools: boolean;
+  /** The group heading above the row, told with its name (ADR 0061). */
+  describedBy?: string | undefined;
 }
 
 /**
@@ -522,7 +561,7 @@ interface RowProps {
  * event happens. Whatever `RowView` shows of the model belongs into `seen`.
  */
 export function NoteRowItem(props: RowProps) {
-  const { m, row, tools } = props;
+  const { m, row, tools, describedBy } = props;
   const latest = useRef(props);
   useLayoutEffect(() => {
     latest.current = props;
@@ -534,9 +573,11 @@ export function NoteRowItem(props: RowProps) {
     },
     [key],
   );
+  const placement = m.side.placementOf(row);
   const seen = [
     row,
     tools,
+    describedBy,
     key === m.activeKey,
     key === m.rovingKey,
     m.selection.isSelected(row),
@@ -545,6 +586,7 @@ export function NoteRowItem(props: RowProps) {
     m.theme,
     m.writable,
     m.listLines,
+    m.listPictures,
     m.showProject,
     m.categories,
     m.showProject ? m.projectLabel(row.folder) : "",
@@ -553,6 +595,9 @@ export function NoteRowItem(props: RowProps) {
     m.rowHiddenBy(row),
     m.rowWaiting(row),
     tools && m.menuOpen("rowColor", row),
+    placement?.layout,
+    placement?.zone,
+    placement?.ratios,
   ];
   return <RowView {...props} seen={seen} latest={latest} register={register} />;
 }
@@ -569,6 +614,7 @@ const RowView = memo(
     tools,
     latest,
     register,
+    describedBy,
   }: RowProps & {
     seen: readonly unknown[];
     latest: { readonly current: RowProps };
@@ -582,6 +628,7 @@ const RowView = memo(
     // Two lines run the text on in one; three show its first two lines as they are.
     const [first = "", second = ""] = row.lines;
     const below = m.listLines === 3 ? first : row.excerpt;
+    const pictured = m.listPictures && row.picture !== undefined;
     return (
       <li
         className={[
@@ -603,8 +650,10 @@ const RowView = memo(
             "note-row",
             ...(active ? ["active"] : []),
             ...(m.listLines === 1 ? ["one-line"] : []),
+            ...(pictured ? ["has-picture"] : []),
           ].join(" ")}
           aria-current={active ? "true" : undefined}
+          aria-describedby={describedBy}
           tabIndex={tabStop}
           ref={register}
           title={row.folder.path ?? t("notes.general")}
@@ -622,7 +671,10 @@ const RowView = memo(
           }}
         >
           <span className="note-row-head">
-            <span className="note-row-title">{row.title}</span>
+            <span className="note-row-title">
+              <SymbolMark symbol={row.symbol} />
+              {row.title}
+            </span>
             <span className="note-row-meta">
               <RowMeta m={m} row={row} project={false} />
             </span>
@@ -642,6 +694,7 @@ const RowView = memo(
             </span>
           )}
           {m.listLines === 3 && second !== "" && <span className="note-row-excerpt">{second}</span>}
+          {pictured && <NotePicture note={row} className="note-picture" />}
         </button>
         {tools && (
           <div className="row-tools">
@@ -761,6 +814,15 @@ export function SelectionBar({ m }: { m: NotesModel }) {
             >
               <PinIcon />
             </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("restructure.mergeItem")}
+              title={t("restructure.mergeItem")}
+              onClick={selection.merge}
+            >
+              <MergeIcon />
+            </button>
             {selection.canArchive && (
               <button
                 type="button"
@@ -840,6 +902,7 @@ export function RenameField({ m, className }: { m: NotesModel; className: string
         event.currentTarget.select();
       }}
       onKeyDown={(event) => {
+        if (endsComposition(event.nativeEvent)) return;
         if (event.key === "Enter") {
           event.preventDefault();
           void m.commitRename(event.currentTarget.value).then(m.focusEditor);
@@ -870,7 +933,18 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
     const root = previewRef.current;
     if (root === null || previewHtml === null || previewImages === null) return;
     fillImages(root, previewImages, imageWords);
-  }, [previewHtml, previewImages, imageWords, m.preview]);
+  }, [previewHtml, previewImages, imageWords, m.previewShown]);
+  // The same for the attached files (ADR 0065).
+  const { previewFiles, fileWords, fail, refuseFile } = m;
+  useLayoutEffect(() => {
+    const root = previewRef.current;
+    if (root === null || previewHtml === null || previewFiles === null) return;
+    void fillFiles(root, previewFiles, fileWords, {
+      open: (path) => {
+        openFile(previewFiles, path, refuseFile, fail);
+      },
+    });
+  }, [previewHtml, previewFiles, fileWords, fail, refuseFile, m.previewShown]);
   return (
     <div className="note-page">
       {note !== null && heading && m.renaming && <RenameField m={m} className="note-rename" />}
@@ -885,11 +959,21 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
               m.setRenaming(true);
             }}
           >
-            <span>{m.shownTitle}</span>
+            <span>
+              <SymbolMark symbol={note.symbol} size={18} />
+              {m.shownTitle}
+            </span>
           </button>
         </h2>
       )}
-      {m.preview && (
+      {/* A board per note and pane: what is typed on one never shows on another (ADR 0077). */}
+      {m.taskBoard !== null && note?.id != null && (
+        <TaskBoard
+          key={`${String(m.paneIndex)}:${noteKey({ folder: note.folder, id: note.id })}`}
+          {...m.taskBoard}
+        />
+      )}
+      {m.previewShown && (
         <div
           ref={previewRef}
           className="note-preview"
@@ -907,8 +991,12 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
           dangerouslySetInnerHTML={{ __html: previewHtml ?? "" }}
         />
       )}
-      <EditorHost attach={m.attachEditorHost} hidden={m.preview} />
+      {/* An element per pane: in one taken over from another pane its editor would stay (ADR 0071). */}
+      <EditorHost key={m.paneIndex} attach={m.attachEditorHost} hidden={m.preview} />
       <Backlinks m={m} />
+      {note !== null && !note.onDesktop && m.sections !== null && (
+        <NoteOutline t={t} sections={m.sections} />
+      )}
     </div>
   );
 }
@@ -978,6 +1066,7 @@ export function NoteFooter({ m }: { m: NotesModel }) {
           open={m.chat.open}
           hidden={m.chat.hidden}
           onOpenChange={m.chat.setOpen}
+          keys={m.chat.keys}
         />
       </div>
       <CursorFooter
@@ -1069,8 +1158,8 @@ export function PreviewToggle({ m }: { m: NotesModel }) {
       {chat.offered && <ChatButton open={chat.open && !chat.hidden} onToggle={chat.toggle} />}
       <button
         type="button"
-        className={m.preview ? "icon-button toggle on" : "icon-button toggle"}
-        aria-pressed={m.preview}
+        className={m.previewShown ? "icon-button toggle on" : "icon-button toggle"}
+        aria-pressed={m.previewShown}
         aria-label={t("notes.preview")}
         title={t("notes.preview")}
         disabled={openText.id === null}

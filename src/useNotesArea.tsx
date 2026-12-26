@@ -13,15 +13,22 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { LayoutPicture } from "./LayoutGlyph";
+import { aimAt, NO_AIM, panesDrawn, type PaneAim } from "./paneAim";
+import { besideLabels, isBesideClick, matchBesideShortcut } from "./shortcuts";
+import { usePaneSteps } from "./usePaneSteps";
 import {
+  addNoteFile,
   addNoteImage,
+  openNoteFile,
+  pickNoteFiles,
+  readNoteFile,
+  takeScreenClip,
   arrangeStickies,
   copyNote,
-  createBranchNote,
   createCategory,
   createLinkedNote,
   createNote,
-  createTodayNote,
   deleteCategory,
   deleteEmptyNote,
   deleteNote,
@@ -42,17 +49,17 @@ import {
   noteFlushed,
   onFlushRequested,
   onHubRequests,
+  onInboxAppended,
+  setNoteInbox,
   onNotesChanged,
+  onScreenClipFailed,
   moveCategory,
   noteTitles,
-  noteBacklinks,
   projectBranch,
   readNote,
   readNoteImage,
-  readNoteImageText,
-  imageTextStatus,
-  showNoteAlways,
   renameNote,
+  imageTextStatus,
   restoreCategory,
   restoreNote,
   restoreVersion,
@@ -65,37 +72,45 @@ import {
   setCardMode,
   setHubOnTop,
   setLastProject,
+  setListSort,
   setNoteArchived,
+  setNoteSnooze,
   setNoteCategory,
   setNoteColor,
   addOwnColor,
   updateOwnColor,
   setNotePinned,
+  setNoteSymbol,
   setSettings,
   setTaskDone,
+  storageError,
   takeHubRequests,
   toDesktop,
   attachTab,
   updateCategory,
-  utf8Bytes,
   windowReady,
   writeNote,
   type BranchLookup,
   type Category,
+  type SavedSearch,
   type FolderInfo,
   type HubRequest,
   type LinkTarget,
   type NoteFolder,
   type NoteRow,
+  type Snooze,
   type ListLines,
   type NoteTint,
-  type OpenedNote,
   type ProjectBranch,
   type Status,
   type Template,
   type TodayNote,
 } from "./api";
+import { installLinkPreview } from "./linkPreview";
 import { settingsWith, toggledTheme, type AppSettings } from "./appSettings";
+import { densityOf, type Density } from "./density";
+import { SymbolMark } from "./symbolIcons";
+import { SymbolPicker } from "./SymbolPicker";
 import {
   categoryCounts,
   filterByCategories,
@@ -119,18 +134,19 @@ import {
   withColorName,
   type NoteColor,
 } from "./colors";
-import { createCursorStore } from "./cursorStats";
 import { createDeleteGuard } from "./deleteGuard";
 import { editorDue, localIso } from "./dueDates";
 import { tickAtLine } from "./recur";
 import { dictation, useDictationTarget } from "./useDictation";
-import { createNoteEditor, type EditCommand, type NoteEditor } from "./editor";
-import { editorCalc } from "./editorCalc";
-import { formatBarWords } from "./editorFormatBar";
+import { type EditCommand } from "./editor";
+import type { TextCommand } from "./editorFormat";
 import { inNote, type PageFind } from "./findKeys";
+import { type NoteSections } from "./outline";
 import { errorActionLabel, errorMessage, type ErrorAction, type ErrorMessage } from "./errors";
+import type { Passage, Source } from "./askApi";
+import { findLine } from "./askRules";
 import { captureStamp } from "./format";
-import { pluralKey, UNTITLED_TITLES, useT, type MessageKey } from "./i18n";
+import { pluralKey, useT, type MessageKey } from "./i18n";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { ImportDialog } from "./ImportDialog";
 import { useImport } from "./useImport";
@@ -141,6 +157,7 @@ import {
   DesktopIcon,
   GearIcon,
   HistoryIcon,
+  InboxIcon,
   LockIcon,
   PinIcon,
   SearchIcon,
@@ -150,27 +167,22 @@ import {
 } from "./icons";
 import { hasReminders, writableHere } from "./lockedArea";
 import { createLeaveAnyway, leaveStep } from "./leaveAnyway";
-import { AREA_LINE_NUMBERS, readLineNumbers, useLineNumbers } from "./lineNumbersChoice";
-import { backlinkPlaces, linkable, linkSuggestions, normalizeTitle, resolveLink } from "./links";
+import { AREA_LINE_NUMBERS, useLineNumbers } from "./lineNumbersChoice";
+import { linkable, resolveLink } from "./links";
 import {
   byLastChange,
-  cleanTitle,
   colorCounts,
   filterByColors,
   folderId,
   folderName,
   GENERAL_FOLDER,
-  isUntitled,
-  nextAutoTitle,
   noteKey,
-  mergedDraft,
   pinnedFirst,
   sameFolder,
   sameNote,
-  typedBase,
-  titleFromText,
   type NoteRef,
 } from "./notes";
+import { introOver, introShown } from "./introState";
 import {
   activeProject,
   isProject,
@@ -188,7 +200,14 @@ import {
 } from "./notesScope";
 import { clearNotice, noNotices, putNotice, shownNotice, type NoticeSlots } from "./notices";
 import { contextKey } from "./selection";
+import { sortRows, type ListSort } from "./listGroups";
+import { withoutAway } from "./snooze";
+import { useSnooze } from "./useSnooze";
+import { useToday } from "./useToday";
 import { useCardPlaces } from "./useCardPlaces";
+import { useSavedSearches } from "./useSavedSearches";
+import { useLinkIndex } from "./useLinkIndex";
+import { useRestructure } from "./useRestructure";
 import { useSelection } from "./useSelection";
 import { NoticeSlot, type Notice } from "./NoticeSlot";
 import {
@@ -197,19 +216,26 @@ import {
   noteExcerpt,
   noteLines,
   plainExcerpt,
-  toggleTaskAtLine,
   type ChecklistProgress,
 } from "./noteText";
 import { gatedRead } from "./gatedRead";
+import { fileWords } from "./fileCardView";
+import { fileScope, type FileRefusal, type FileScope } from "./noteFiles";
 import { createImageCache, withoutImages } from "./noteImages";
 import type { EditorImageWords } from "./editorImages";
 import type { Look } from "./looks";
-import type { TaskGroup } from "./openTasks";
+import type { TaskGroup, TaskItem } from "./openTasks";
 import { lookToHold, opensOnlyByChoice } from "./paperSheet";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { ColorPicker } from "./ColorPicker";
 import type { PrintableNote, PrintWords } from "./printNote";
 import { rememberSession, resetSession, session } from "./hubSession";
+import { ONE_NOTE, paneToOpen, placed } from "./arrangement";
+import { forgetPanes } from "./panesStore";
+import type { SnapTarget } from "./snapLayouts";
+import { usePaneFields } from "./paneFields";
+import type { Current, NotePane, Stats } from "./useNotePane";
+import { useNotePanes } from "./useNotePanes";
 import {
   matchesFilters,
   parseSearch,
@@ -248,7 +274,8 @@ import {
 import { noticeKey, updateNotice, useUpdate } from "./update";
 import { hiddenSticky, isHiddenSticky } from "./projectSticky";
 import { useHangarInstalled, useHangarWaiting, useHiddenStickies } from "./useHangar";
-import type { TickResult } from "./TasksPage";
+import { moveDue } from "./moveDue";
+import type { TickResult } from "./useTaskList";
 import type { RestoreResult } from "./VersionsPage";
 import { versionStamp, type VersionRow } from "./versions";
 import {
@@ -267,27 +294,15 @@ import {
   type FindAction,
 } from "./shortcuts";
 
-const SAVE_DELAY_MS = 500;
-/** Word count, progress and preview follow the text after a short pause. */
-const STATS_DELAY_MS = 250;
-/** How long a copy button of the preview says "Copied" (ADR 0024), as the editor's does. */
-const COPIED_MS = 1500;
-/** The running "Copied" moment of each copy button in the preview. */
-const copiedTimers = new WeakMap<HTMLButtonElement, number>();
 const SEARCH_DELAY_MS = 200;
 /** The project's branch is read at most this often (ADR 0027). */
 const BRANCH_READ_GAP_MS = 1000;
-/** "Links to this note" are asked once another note stayed open this long (ADR 0024). */
-export const BACKLINKS_DELAY_MS = 200;
 const HUB_LABEL = "hub";
 export const PLATFORM = currentPlatform();
 
-/** "Note" in every language: a title created in another language also counts as new. */
-const UNTITLED_BASES = UNTITLED_TITLES;
-
 // The level, project, filters, previews and open note are remembered while the app runs, also
-// across a notes area that closed for real after a while hidden (hubSession.ts).
-const previewNotes = session.previews;
+// across a notes area that closed for real after a while hidden (hubSession.ts); the notes side by
+// side also across a restart (panesStore.ts).
 
 /**
  * Forgets what this run remembered (the level, the chosen project, the colors, the previews), as
@@ -295,30 +310,7 @@ const previewNotes = session.previews;
  */
 export function forgetSession(): void {
   resetSession();
-}
-
-/** The note in the editor. `id === null`: a new quick note that exists only once you type. */
-export interface Current {
-  folder: NoteFolder;
-  /** The backend's key of the folder (`general` or 32 hex digits), `null` for a new quick note. */
-  folderKey: string | null;
-  id: string | null;
-  title: string;
-  autoTitled: boolean;
-  onDesktop: boolean;
-  /** In the archive (ADR 0032); absent for a note that is not. */
-  archived?: boolean;
-  color: NoteColor;
-  /**
-   * The note of this day (`YYYY-MM-DD`, ADR 0015): as a draft it is made as that day's note once
-   * you type; left empty it goes, as a quick note does. Absent for every other note.
-   */
-  today?: string;
-  /**
-   * The note of this branch of its project (ADR 0027): as a draft it is made as that branch's note
-   * once you type; left empty it goes, as a quick note does. Absent for every other note.
-   */
-  branch?: string;
+  forgetPanes();
 }
 
 /**
@@ -329,14 +321,6 @@ interface DraftStart {
   text: string;
   today?: { day: string; title: string };
   branch?: ProjectBranch;
-}
-
-export interface Stats {
-  progress: ChecklistProgress;
-  /** Title the note gets on leaving (automatic title), `null` if it keeps its own. */
-  autoTitle: string | null;
-  /** The title the first line gives (`titleFromText`), `null` without such a line. */
-  firstTitle: string | null;
 }
 
 export interface Row extends NoteRef {
@@ -352,6 +336,14 @@ export interface Row extends NoteRef {
   pinned: boolean;
   /** In the archive (ADR 0032): only a search hit or the archive's own list has such rows. */
   archived: boolean;
+  /** The inbox note (ADR 0068). */
+  inbox?: boolean;
+  /** Put away until a day, or back from that (ADR 0074). */
+  snooze?: Snooze | null;
+  /** The sign before its title (ADR 0079). */
+  symbol?: string | undefined;
+  /** The first image of the note (ADR 0080). */
+  picture?: string | undefined;
   excerpt: string;
   /** The first two lines of the text, for a list with three lines a note. */
   lines: string[];
@@ -362,6 +354,16 @@ export interface Row extends NoteRef {
   fromImage?: boolean;
   /** The start of the content for a card; `null` for a search hit, which has only its excerpt. */
   preview: string | null;
+}
+
+/** What a drag carries: a row or a card of the list, or a pane by its head (ADR 0071). */
+interface Dragged {
+  title: string;
+  color: NoteColor;
+  /** `null` for a pane whose note the list does not have: only the panes take it then. */
+  row: Row | null;
+  /** The pane held by its head, `null` for a row or a card. */
+  pane: number | null;
 }
 
 /** The rows of listed notes: pinned ones on top, each group by its last change (ADR 0015). */
@@ -379,6 +381,10 @@ function listedRows(listed: readonly NoteRow[]): Row[] {
         categories: row.categories ?? [],
         pinned: row.pinned ?? false,
         archived: row.archived ?? false,
+        inbox: row.inbox ?? false,
+        snooze: row.snooze ?? null,
+        symbol: row.symbol,
+        picture: row.picture,
         excerpt: noteExcerpt(row.preview, row.title),
         lines: noteLines(row.preview, row.title, 2),
         progress: checklistProgress(row.preview),
@@ -409,6 +415,11 @@ export type View =
   | "archive"
   | "settings"
   | "tasks"
+  | "day"
+  | "calendar"
+  | "ask"
+  | "later"
+  | "cleanup"
   | "versions"
   | "shared"
   | "sharedVersions"
@@ -431,10 +442,19 @@ export type MenuState =
         | "project"
         | "newFrom"
         | "selectionColor"
-        | "selectionCategories";
+        | "selectionCategories"
+        | "sort";
       anchor: HTMLElement;
     }
   | { kind: "row" | "rowColor"; anchor: HTMLElement; row: Row; at?: { x: number; y: number } }
+  /** The symbols of a note (ADR 0079), from its menu. */
+  | {
+      kind: "symbol";
+      anchor: HTMLElement;
+      ref: NoteRef;
+      chosen: string | undefined;
+      at?: { x: number; y: number };
+    }
   | { kind: "navColor"; anchor: HTMLElement; color: NoteColor; at?: { x: number; y: number } }
   /** The colors of a shared note (ADR 0021), from its row or its page. */
   | {
@@ -444,13 +464,25 @@ export type MenuState =
       color: NoteColor;
       at?: { x: number; y: number };
     }
-  | { kind: "navCategory"; anchor: HTMLElement; id: string; at?: { x: number; y: number } };
+  | { kind: "navCategory"; anchor: HTMLElement; id: string; at?: { x: number; y: number } }
+  | { kind: "navSearch"; anchor: HTMLElement; id: string; at?: { x: number; y: number } };
 
 export type MenuKind = MenuState["kind"];
 
 /** Where the focus goes back to after the trash, the settings or the open tasks (`data-focus-id`). */
 export type ReturnFocus =
-  "trash" | "archive" | "settings" | "tasks" | "versions" | "shared" | "locked";
+  | "trash"
+  | "archive"
+  | "settings"
+  | "tasks"
+  | "day"
+  | "calendar"
+  | "ask"
+  | "later"
+  | "cleanup"
+  | "versions"
+  | "shared"
+  | "locked";
 
 /** An entry of the sidebar: "All notes" or one project (which the "Project" level then shows). */
 export interface ScopeEntry {
@@ -477,20 +509,25 @@ export interface LevelTab {
 }
 
 /** The sidebar entry shown as the current place besides the areas. */
-export type Place = "trash" | "archive" | "settings" | "tasks" | "locked" | null;
+export type Place =
+  | "trash"
+  | "archive"
+  | "settings"
+  | "tasks"
+  | "day"
+  | "calendar"
+  | "ask"
+  | "later"
+  | "cleanup"
+  | "locked"
+  | null;
 
-function current(note: OpenedNote): Current {
-  return {
-    folder: { path: note.path },
-    folderKey: note.folderKey,
-    id: note.id,
-    title: note.title,
-    autoTitled: note.autoTitled,
-    onDesktop: note.onDesktop,
-    ...(note.archived === true ? { archived: true } : {}),
-    color: note.color,
-  };
-}
+/** The sentence for a new inbox, by why it was made (ADR 0068; `inbox.rs` picks the same). */
+const INBOX_NEW = {
+  nonechosen: "inbox.newNone",
+  archived: "inbox.newArchived",
+  full: "inbox.newFull",
+} as const;
 
 /** The color dot of a swatch or the filter as a custom property (styles.css draws the dot). */
 export function dotStyle(color: NoteColor): Record<string, string> {
@@ -502,6 +539,9 @@ export function revealKey(): MessageKey {
   if (PLATFORM === "mac") return "notes.revealFinder";
   return "notes.revealFileManager";
 }
+
+export { BACKLINKS_DELAY_MS } from "./useNotePane";
+export type { Current, Stats };
 
 export function useNotesArea(app: AppSettings) {
   const t = useT();
@@ -523,26 +563,23 @@ export function useNotesArea(app: AppSettings) {
    * marked as missing.
    */
   const [targets, setTargets] = useState<LinkTarget[] | null>(null);
-  /**
-   * The notes that link to the open note (ADR 0024), with the note they were asked for, so a
-   * list asked for another note is never shown under this one.
-   */
-  const [backlinks, setBacklinks] = useState<{ key: string; notes: LinkTarget[] } | null>(null);
   /** Counts changes from outside, so the page of open tasks loads again. */
   const [outsideChanges, setOutsideChanges] = useState(0);
   const [chosenCategories, setChosenCategories] = useState<ReadonlySet<string>>(session.categories);
   /** The category whose name is edited in place, `"new"` for the field of a new one. */
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
   /**
-   * A row dragged onto the categories: where the pointer is and the category under it. `onBoard`: a
-   * card moving over the paper look's free board, which shows itself and needs no label (`at` is
-   * then where it came onto the board).
+   * What is dragged onto the categories or the panes: where the pointer is and the category under
+   * it. `onBoard`: a card moving over the paper look's free board, which shows itself and needs no
+   * label (`at` is then where it came onto the board).
    */
   const [drag, setDrag] = useState<{
-    row: Row;
+    what: Dragged;
     at: Point;
     over: string | null;
     onBoard: boolean;
+    /** Where it would show among the notes side by side (ADR 0071). */
+    aim: PaneAim;
   } | null>(null);
   const [view, setView] = useState<View>("browse");
   /** The view now, for the steps that leave it after an await (`leaveShared`). */
@@ -577,13 +614,6 @@ export function useNotesArea(app: AppSettings) {
   } | null>(null);
   /** The shared notes the same search found (ADR 0021), in projects opened in this run. */
   const [sharedHits, setSharedHits] = useState<{ query: string; rows: SharedHit[] } | null>(null);
-  const [note, setNote] = useState<Current | null>(null);
-  const [stats, setStats] = useState<Stats>({
-    progress: { done: 0, total: 0 },
-    autoTitle: null,
-    firstTitle: null,
-  });
-  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   /** The images of the notes shown here (ADR 0038), each asked for in its note's folder. */
   const [imageCache] = useState(createImageCache);
   const imagesOf = useCallback(
@@ -603,14 +633,42 @@ export function useNotesArea(app: AppSettings) {
     }),
     [t],
   );
+  /** The files attached to the notes shown here (ADR 0065), reached in their note's folder. */
+  const [fileScopes] = useState(() => new Map<string, FileScope>());
+  const filesOf = useCallback(
+    (folder: NoteFolder) => {
+      // One per folder, kept: a new one would draw the preview's cards again and lose the focus.
+      const key = folderId(folder);
+      const kept = fileScopes.get(key);
+      if (kept !== undefined) return kept;
+      const made = fileScope({
+        read: (path) => readNoteFile(folder, path),
+        open: (path, wish) => openNoteFile(folder, path, wish),
+        add: (name, bytes) => addNoteFile(folder, name, bytes),
+        pick: (copying) => pickNoteFiles(folder, copying),
+      });
+      fileScopes.set(key, made);
+      return made;
+    },
+    [fileScopes],
+  );
+  const cardWords = useMemo(() => fileWords(t, language), [t, language]);
+  /** The words for what is told later than it was set up, current after a change of language. */
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
+  /** The language of the sizes on the cards, current after a change of language. */
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  });
   /** Whether text can be recognized in images here (ADR 0051). */
   const [textOffered] = useState(() =>
     imageTextStatus()
       .then((status) => status !== "unsupported")
       .catch(() => false),
   );
-  const [previewTick, setPreviewTick] = useState(0);
-  const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
   /** The sidebar color whose name is being edited in place. */
   const [renamingColor, setRenamingColor] = useState<NoteColor | null>(null);
@@ -628,39 +686,12 @@ export function useNotesArea(app: AppSettings) {
    */
   const [notices, setNotices] = useState<NoticeSlots<Notice>>(noNotices);
   const [listFailed, setListFailed] = useState(false);
-  /** Typed text waits for its save (the footer says "Saving…" instead of "Saved"). */
-  const [dirty, setDirty] = useState(false);
   /** The row that takes the Tab stop of the list (roving tab index); arrows move it. */
   const [focusKey, setFocusKey] = useState<string | null>(null);
-  /** The open draft has text that could not become a note (read only): offer to copy it. */
-  const [held, setHeld] = useState(false);
-  /** The open note's last save failed; it stays open until a save works. */
-  const [unsaved, setUnsaved] = useState(false);
   /** The switch as set in this window, until the settings bring the stored state. */
   const [onTopSet, setOnTopSet] = useState<boolean | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [clickDeletes] = useState(() => createDeleteGuard());
-  /**
-   * The look as the settings name it, once they were read. A change to a look whose note opens
-   * only by choice (paper, paperSheet.ts) keeps the old look drawn (`heldLook`) until the open
-   * note is saved and closed, so its sheet never shows by itself, not even for a moment.
-   */
-  const knownLook = settings === null ? null : app.look;
-  const [seenLook, setSeenLook] = useState(knownLook);
-  const [heldLook, setHeldLook] = useState<Look | null>(null);
-  if (seenLook !== knownLook) {
-    setSeenLook(knownLook);
-    setHeldLook(lookToHold(seenLook, knownLook, note !== null));
-  }
-  /** The look the notes area draws. */
-  const look = heldLook ?? app.look;
-  const lookRef = useRef(look);
-  useEffect(() => {
-    lookRef.current = look;
-  });
-
-  const noteRef = useRef<Current | null>(null);
-  const textRef = useRef("");
   /** Saves what was typed into shared notes (ADR 0021); set once a shared note's page opened. */
   const sharedFlush = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   /**
@@ -675,43 +706,11 @@ export function useNotesArea(app: AppSettings) {
   const sharedLeaveAnyway = useRef(createLeaveAnyway());
   /** The warning in the notices is a shared note's that cannot be saved, cleared when it goes. */
   const sharedWarned = useRef(false);
-  /**
-   * Typed text on its way to its file, with the version it was typed on (`base`, sent as
-   * `expected`). It carries that version itself: a reading of the note meanwhile, by whatever
-   * path, never makes the save pass over a text that came from outside.
-   */
-  const pending = useRef<{ folder: NoteFolder; id: string; text: string; base: string } | null>(
-    null,
-  );
-  /** The version the text in the editor rests on: as it was read, or as its last save left it. */
-  const base = useRef<{ key: string; version: string } | null>(null);
-  /**
-   * The note whose file was changed outside (`noteKey`): nothing more is written to it until the
-   * person reloads it or leaves it, since every save would be refused the same way.
-   */
-  const conflict = useRef<string | null>(null);
-  /** Saves run one after the other, so each sends the version the one before it brought back. */
-  const saving = useRef<Promise<boolean>>(Promise.resolve(true));
-  const saveTimer = useRef<number | null>(null);
-  const statsTimer = useRef<number | null>(null);
-  const creating = useRef<Promise<boolean> | null>(null);
-  const generation = useRef(0);
-  /** Counts the notes shown, so a dictation knows whether its note is still the open one. */
-  const shownNotes = useRef(0);
-  const editorHost = useRef<HTMLDivElement>(null);
-  /** The cursor's numbers for the status line; only the status line renders when they change. */
-  const [cursor] = useState(createCursorStore);
-  const editor = useRef<NoteEditor | null>(null);
-  /** The element the editor lives in, to notice when React replaced it. */
-  const editorOn = useRef<HTMLElement | null>(null);
-  /** The editor had the focus: a new one (another look, back from the trash) takes it over. */
-  const editorFocused = useRef(false);
-  /** A note was opened to be written in before its editor had an element (paper's sheet). */
-  const focusWanted = useRef(false);
+  /** Everything but the open note is out of sight (ADR 0063); NotesArea.tsx ends it with the note. */
+  const [focusMode, setFocusMode] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
   const shown = useRef(false);
   const rows = useRef(new Map<string, HTMLElement>());
-  const leaveAnyway = useRef(createLeaveAnyway());
   /** Ticks on cards, one after the other, so two quick ticks never overwrite each other. */
   const taskQueue = useRef<Promise<void>>(Promise.resolve());
   const reloadRef = useRef<() => Promise<void>>(() => Promise.resolve());
@@ -728,12 +727,12 @@ export function useNotesArea(app: AppSettings) {
     reload: () => undefined,
     retry: () => undefined,
   });
-  /** The notice for a note changed outside; filled once the actions below exist. */
-  const changedNotice = useRef<() => Notice>(() => ({ message: "" }));
   /** The titles for links as the editor's callbacks read them (ADR 0016). */
   const targetsRef = useRef<LinkTarget[] | null>(null);
-  /** Follows a link; filled once the actions below exist, read by the editor. */
-  const followLinkRef = useRef<(title: string) => void>(() => undefined);
+  /** Follows a link of a pane's note; filled once the actions below exist, read by the editors. */
+  const followLinkRef = useRef<(title: string, pane: number) => void>(() => undefined);
+  /** Moves a part of a pane's note into its own note (ADR 0075); filled below, for its bar. */
+  const splitRef = useRef<(pane: number) => void>(() => undefined);
   /** Follows a link from a given folder (a sticky note's request); filled below. */
   const followLinkFromRef = useRef<
     (title: string, from: NoteFolder, byPerson: boolean) => Promise<void>
@@ -750,11 +749,6 @@ export function useNotesArea(app: AppSettings) {
   const [pageFind, setPageFind] = useState<PageFind | null>(null);
   /** Opens a shared note once its project shows (`open --shared`); filled below. */
   const openSharedRef = useRef<(folderKey: string, id: string) => void>(() => undefined);
-  /** The translation the editor's link tooltips use, current after a change of language. */
-  const tRef = useRef(t);
-  /** A line to show once the note opened from the open tasks is in the editor. */
-  const pendingLine = useRef<{ key: string; line: number } | null>(null);
-
   const writable = status?.access.state === "writable";
   const writableRef = useRef(writable);
   useEffect(() => {
@@ -779,29 +773,11 @@ export function useNotesArea(app: AppSettings) {
   /** Where "New note" writes; `null` where nothing can be written (Team, or no project). */
   const newFolder = newNoteFolder(shownScope, project);
   const canCreate = writable && newFolder !== null;
+  /** The introduction was skipped or is over, until the settings say so too. */
+  const [introEnded, setIntroEnded] = useState(false);
   const mixed = mixesScopes(shownScope);
   const level = levelOf(shownScope);
   const general = t("notes.general");
-  const preview =
-    note?.id != null && !note.onDesktop && previewNotes.has(noteKey({ ...note, id: note.id }));
-
-  const openFolder = note?.id == null ? undefined : note.folder.path;
-  const openId = note?.id ?? null;
-  useEffect(() => {
-    session.scope = scope;
-    session.chosen = chosen;
-    session.colors = colors;
-    session.categories = chosenCategories;
-    session.note =
-      openId === null || openFolder === undefined
-        ? null
-        : {
-            folder: { path: openFolder },
-            id: openId,
-          };
-    rememberSession();
-  }, [scope, chosen, colors, chosenCategories, openFolder, openId]);
-
   /** The project last sent to `settings.json`, so the same one is not written again. */
   const rememberedProject = useRef<string | null | undefined>(undefined);
   /**
@@ -905,7 +881,12 @@ export function useNotesArea(app: AppSettings) {
 
   /** The sentence of an error (errors.ts) with its one helpful button. */
   const toNotice = useCallback(
-    (message: ErrorMessage, source?: "save"): Notice => {
+    (
+      message: ErrorMessage,
+      source?: "save",
+      /** What a pane's own error does instead, for its own note. */
+      actions?: Partial<Record<ErrorAction, () => void>>,
+    ): Notice => {
       const action = message.action;
       return {
         message: t(message.key),
@@ -916,7 +897,7 @@ export function useNotesArea(app: AppSettings) {
             : {
                 label: t(errorActionLabel(action)),
                 run: () => {
-                  errorActions.current[action]();
+                  (actions?.[action] ?? errorActions.current[action])();
                 },
               },
       };
@@ -938,6 +919,32 @@ export function useNotesArea(app: AppSettings) {
     },
     [report, toNotice],
   );
+
+  /** A file that was not opened (ADR 0065): why, with the ways on; a button answers it. */
+  const refuseFile = useCallback(
+    ({ message, actions }: FileRefusal) => {
+      const notice: Notice = { message: t(message) };
+      const [first, second] = actions.map((action) => ({
+        label: t(action.label),
+        run: () => {
+          setNotices((slots) => clearNotice(slots, "error", notice));
+          action.run();
+        },
+      }));
+      notice.action = first;
+      notice.secondAction = second;
+      report(notice);
+    },
+    [report, t],
+  );
+  /** Large files being copied at the moment (ADR 0065). */
+  const [copying, setCopying] = useState(0);
+  const startCopying = useCallback(() => {
+    setCopying((count) => count + 1);
+    return () => {
+      setCopying((count) => count - 1);
+    };
+  }, []);
 
   // The app's own updates (ADR 0014): an update found is told once, as a quiet info with
   // "Install"; an installation that did not happen as an error with "Try again". Never a dialog,
@@ -1001,11 +1008,6 @@ export function useNotesArea(app: AppSettings) {
       .catch(() => null);
   }, []);
 
-  /** The text a draft began with (a template's, or nothing), to tell what was typed into it. */
-  const draftStart = useRef("");
-  /** The draft that may not become a note: its note of the day sits on the desktop. */
-  const heldDraft = useRef<Current | null>(null);
-
   const reloadFolders = useCallback(() => {
     void listNoteFolders()
       .then(setFolders)
@@ -1023,40 +1025,8 @@ export function useNotesArea(app: AppSettings) {
       .catch(() => null);
   }, []);
 
-  useEffect(() => {
-    tRef.current = t;
-    editor.current?.refreshLinks();
-  }, [t, targets]);
-
-  // "Links to this note" (ADR 0024): asked a moment after another note opens and with every list
-  // load (the titles are read anew then), never while typing; the backend reads only changed notes.
-  const openKey = note?.id == null ? null : noteKey({ folder: note.folder, id: note.id });
-  const backlinkFolder = note?.folder;
-  const backlinkId = note?.id ?? null;
-  useEffect(() => {
-    if (openKey === null || backlinkFolder === undefined || backlinkId === null) return;
-    let live = true;
-    // Asked only once the open note stays a moment: holding an arrow key in the list would
-    // otherwise start a scan of every note for each note passed on the way.
-    const timer = setTimeout(() => {
-      void noteBacklinks(backlinkFolder, backlinkId)
-        .then((list) => {
-          if (live) setBacklinks({ key: openKey, notes: Array.isArray(list) ? list : [] });
-        })
-        // An older backend has none: nothing is shown.
-        .catch(() => null);
-    }, BACKLINKS_DELAY_MS);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-    // The folder object changes with every note it is part of; its key names it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openKey, targets]);
-  const shownBacklinks =
-    backlinks !== null && backlinks.key === openKey && note?.onDesktop !== true
-      ? backlinks.notes
-      : [];
+  // Words naming another note are offered as links (ADR 0076), in the editor of every pane.
+  const linkIndex = useLinkIndex(targets, settings);
 
   const foldersSeen = useRef(folders);
   useEffect(() => {
@@ -1067,245 +1037,14 @@ export function useNotesArea(app: AppSettings) {
     if (folder.path === null) return "general";
     return foldersSeen.current.find((info) => info.path === folder.path)?.folderKey ?? null;
   }, []);
-  /** The scope a link in the open note is seen from. */
-  const linkScope = useCallback((): string | null => {
-    const open = noteRef.current;
-    if (open === null) return null;
-    return open.folderKey ?? keyOfFolder(open.folder);
-  }, [keyOfFolder]);
-
-  const computeStats = useCallback((content: string, open: Current | null) => {
-    setStats({
-      progress: checklistProgress(content),
-      autoTitle:
-        open === null
-          ? null
-          : open.id === null && open.autoTitled
-            ? nextAutoTitle({ title: "", autoTitled: true }, content, UNTITLED_BASES)
-            : nextAutoTitle(open, content, UNTITLED_BASES),
-      firstTitle: titleFromText(content),
-    });
-  }, []);
-
-  // ---- Saving ----------------------------------------------------------------------------------
-
-  const typed = useCallback(() => pending.current, []);
-  const hasPending = useCallback(() => pending.current !== null, []);
-
-  const flushNow = useCallback(async (): Promise<boolean> => {
-    const job = pending.current;
-    if (!job) return true;
-    const key = noteKey(job);
-    // Changed outside: the text stays pending, the notice already says what to do.
-    if (conflict.current === key) return false;
-    pending.current = null;
-    if (utf8Bytes(job.text) > MAX_NOTE_BYTES) {
-      pending.current = job;
-      setUnsaved(true);
-      report({ message: t("notes.tooLarge"), source: "save" });
-      return false;
-    }
-    try {
-      const version = await writeNote(job.folder, job.id, job.text, job.base);
-      // What was typed meanwhile, and what is typed next, continues the text just saved.
-      if (base.current?.key === key) base.current = { key, version };
-      const newer = typed();
-      if (newer !== null && noteKey(newer) === key) newer.base = version;
-      setUnsaved(false);
-      setNotices((slots) => clearNotice(slots, "unsaved"));
-      // Typed meanwhile: that text is still on its way. Read through a call, since the await above
-      // may have changed it.
-      if (!hasPending()) setDirty(false);
-      // A save error is fixed once a save works again.
-      setNotices((slots) => (slots.error?.source === "save" ? clearNotice(slots, "error") : slots));
-      leaveAnyway.current.reset();
-      // The row follows the saved text at once; reading every note again after each save would
-      // cost more than it shows.
-      setList((rows) =>
-        rows === null
-          ? rows
-          : rows.map((row) =>
-              sameNote(row, job)
-                ? {
-                    ...row,
-                    excerpt: noteExcerpt(job.text, row.title),
-                    lines: noteLines(job.text, row.title, 2),
-                    progress: checklistProgress(job.text),
-                    preview: job.text,
-                    updatedAt: Date.now(),
-                  }
-                : row,
-            ),
-      );
-      return true;
-    } catch (e) {
-      // Kept for the next attempt, unless newer text replaced it meanwhile.
-      pending.current ??= job;
-      setUnsaved(true);
-      if (isChanged(e)) {
-        conflict.current = key;
-        report(changedNotice.current());
-        // The row still shows the last save, which the change outside replaced on disk.
-        void reloadRef.current();
-        return false;
-      }
-      const message = errorMessage(e, "save");
-      if (message === null) fail(e);
-      else report(toNotice(message, "save"));
-      return false;
-    }
-  }, [fail, hasPending, report, toNotice, typed, t]);
-
-  const flush = useCallback((): Promise<boolean> => {
-    if (saveTimer.current !== null) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    const run = saving.current.then(flushNow, flushNow);
-    saving.current = run;
-    return run;
-  }, [flushNow]);
-
   /**
-   * Creates the quick note in the backend as soon as it has content. `true` when the open draft
-   * is a note now (or needs none yet). The list shows the new note at once.
+   * A note cannot be saved: it stays, with a warning and "Copy as Markdown", which copies
+   * `text()`: a pane's note (`from`), or what was typed on a shared note's page.
    */
-  const ensureCreated = useCallback(async (): Promise<boolean> => {
-    if (creating.current) return creating.current;
-    const draft = noteRef.current;
-    if (!draft || draft.id !== null || textRef.current.trim() === "") return true;
-    // A draft held because its note sits on the desktop: its text stays here to be copied.
-    if (draft === heldDraft.current) return true;
-    const work = (async () => {
-      try {
-        let made: OpenedNote;
-        let existed = false;
-        if (draft.today !== undefined) {
-          const answer = await createTodayNote(draft.today, draft.title);
-          made = answer.note;
-          existed = answer.existed;
-        } else if (draft.branch !== undefined) {
-          const answer = await createBranchNote(draft.folder, draft.branch);
-          made = answer.note;
-          existed = answer.existed;
-        } else {
-          made = await createNote(draft.folder, t("notes.untitled"));
-        }
-        if (existed && made.onDesktop) {
-          // The note of the day or of the branch sits on the desktop, where its sticky note is
-          // its only editor: a save here would be refused. It comes to the front there, and what
-          // was typed stays in this draft, held with "Copy as Markdown", never lost (ADR 0015).
-          heldDraft.current = draft;
-          if (noteRef.current === draft) setHeld(true);
-          void toDesktop(made.path === null ? GENERAL_FOLDER : { path: made.path }, made.id).catch(
-            fail,
-          );
-          return false;
-        }
-        // A note of the day or of the branch that was there already (made elsewhere meanwhile,
-        // or found by its title) keeps its text: what was typed here goes below it, and it is no
-        // new note, so emptying it never deletes it (ADR 0015, ADR 0027).
-        const text = existed
-          ? mergedDraft(made.text, textRef.current, draftStart.current)
-          : textRef.current;
-        const created: Current = {
-          ...current(made),
-          ...(existed || draft.today === undefined ? {} : { today: draft.today }),
-          ...(existed || draft.branch === undefined ? {} : { branch: draft.branch }),
-        };
-        // The window may already show another note; then the new one is only saved.
-        if (noteRef.current === draft) {
-          noteRef.current = created;
-          base.current = {
-            key: noteKey({ folder: created.folder, id: made.id }),
-            version: made.version,
-          };
-          setNote(created);
-          setHeld(false);
-          if (existed) {
-            textRef.current = text;
-            editor.current?.update(text);
-          }
-        }
-        if (existed && text === made.text) return true;
-        pending.current = { folder: created.folder, id: made.id, text, base: made.version };
-        const saved = await flush();
-        // Creating a note is not announced by the backend (the notes area made it itself).
-        reloadFolders();
-        void reloadRef.current();
-        return saved;
-      } catch (e) {
-        if (isReadOnly(e)) writableRef.current = false;
-        if (noteRef.current === draft) setHeld(true);
-        fail(e);
-        return false;
-      }
-    })();
-    creating.current = work;
-    const made = await work;
-    creating.current = null;
-    return made;
-  }, [fail, flush, reloadFolders, t]);
-
-  /**
-   * Leaving the open note: save, give a new note its title from the first line, and drop a new
-   * note that ended up empty. `false` when the text could not be saved.
-   */
-  const leave = useCallback(async (): Promise<boolean> => {
-    // An image on its way into a new or empty note: waited for, or the note would be dropped as
-    // empty and the image with it.
-    const empty = noteRef.current?.id === null || textRef.current.trim() === "";
-    const images = empty ? editor.current?.pendingImages() : null;
-    if (images) await images;
-    // The same for words still being spoken or recognized.
-    const spoken = empty ? dictation.finishing() : null;
-    if (spoken) await spoken;
-    await (creating.current ?? Promise.resolve(true));
-    const saved = await flush();
-    const open = noteRef.current;
-    if (!saved || !open || open.id === null || open.onDesktop || !writableRef.current) {
-      return saved;
-    }
-    const content = textRef.current;
-    try {
-      // A new note of the day or of a branch left empty goes as well: it held nothing.
-      if (
-        content.trim() === "" &&
-        (open.autoTitled || open.today !== undefined || open.branch !== undefined)
-      ) {
-        // Only while its file is still empty: another computer may have written into it, and this
-        // window has not read that yet.
-        if (!(await deleteEmptyNote(open.folder, open.id))) void reloadRef.current();
-        return true;
-      }
-      const title = nextAutoTitle(open, content, UNTITLED_BASES);
-      if (title !== null) {
-        await renameNote(open.folder, open.id, title, false);
-        const renamed = { ...open, title };
-        if (noteRef.current === open) {
-          noteRef.current = renamed;
-          setNote(renamed);
-        }
-      }
-    } catch {
-      // The note keeps its title; the next leave tries again.
-    }
-    return true;
-  }, [flush]);
-
-  /**
-   * Leaving because the person asked to (another note, the list, the trash, the settings, a new
-   * note). A note that cannot save stays open with a warning and "Copy as Markdown"; a second
-   * try within 10 s leaves it without the unsaved text (leaveAnyway.ts). Requests from the
-   * command line or Hangar use `leave` and never drop text.
-   */
-  /**
-   * The open note cannot be saved: it stays, with a warning and "Copy as Markdown", which copies
-   * `text()`: the private note's text, unless a shared note's page asks.
-   */
-  const warnUnsaved = useCallback(
-    (text: () => string = () => textRef.current) => {
+  const warnLeaving = useCallback(
+    (text: () => string, from: Pick<Notice, "pane" | "about"> = {}) => {
       const warning: Notice = {
+        ...from,
         message: t("notes.leaveUnsaved"),
         action: {
           label: t("notes.copyMarkdown"),
@@ -1332,29 +1071,104 @@ export function useNotesArea(app: AppSettings) {
     [t],
   );
 
-  const leaveByPerson = useCallback(async (): Promise<boolean> => {
-    const step = leaveStep(await leave(), true, leaveAnyway.current);
-    if (step === "leave") {
-      setNotices((slots) => clearNotice(slots, "unsaved"));
-      return true;
-    }
-    if (step === "stay") {
-      warnUnsaved();
-      return false;
-    }
-    if (saveTimer.current !== null) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-    }
-    pending.current = null;
-    // Left without the text after a change outside: the row shows the note as its file is now.
-    if (conflict.current !== null) void reloadRef.current();
-    conflict.current = null;
-    setUnsaved(false);
-    setDirty(false);
-    setNotices((slots) => clearNotice(clearNotice(slots, "unsaved"), "error"));
-    return true;
-  }, [leave, warnUnsaved]);
+  /** "Ticked, next on …" with a way back, after a repeating task got its next turn (ADR 0046). */
+  const sayRepeated = (next: string, undo: () => void) => {
+    const notice: Notice = {
+      message: t("reminder.next", { date: editorDue(t).format(next) }),
+      action: {
+        label: t("notes.undo"),
+        run: () => {
+          setNotices((slots) => clearNotice(slots, "info", notice));
+          undo();
+        },
+      },
+    };
+    inform(notice);
+  };
+
+  // ---- The open notes (ADR 0071) ---------------------------------------------------------------
+
+  const [lineNumbers, setLineNumbers] = useLineNumbers(AREA_LINE_NUMBERS);
+  const toggleLineNumbers = () => {
+    setLineNumbers(!lineNumbers);
+  };
+  /** The look as the settings name it, `null` until they were read. */
+  const knownLook = settings === null ? null : app.look;
+  const side = useNotePanes(
+    {
+      t,
+      writable,
+      writableRef,
+      view,
+      targets,
+      targetsRef,
+      linkIndex,
+      splitRef,
+      lineNumbers,
+      imagesOf,
+      imageWords,
+      filesOf,
+      startCopying,
+      refuseFile,
+      languageRef,
+      textOffered,
+      keyOfFolder,
+      inform,
+      report,
+      fail,
+      toNotice,
+      warnLeaving,
+      sayRepeated,
+      setNotices,
+      setList,
+      reloadRef,
+      reloadFolders,
+      followLinkRef,
+    },
+    knownLook !== null && !opensOnlyByChoice(knownLook),
+  );
+  const { arrange, focusPane, leaveAll, paneNow, paneWith, panesRef, put, taken, filled } = side;
+  const { now: arrangementRef, aloneRef, paneAround } = side;
+  /**
+   * The focused pane under the names the steps below use: "the open note" is its note. A step
+   * that waits keeps the pane it began with, wherever the focus goes meanwhile.
+   */
+  const here = side.focused;
+  const { note, noteRef, textRef, editor, editorHost, flush, setRenaming } = here;
+  /**
+   * A change to a look whose note opens only by choice (paper, paperSheet.ts) keeps the old look
+   * drawn (`heldLook`) until the open notes are saved and closed, so its sheet never shows by
+   * itself, not even for a moment.
+   */
+  const [seenLook, setSeenLook] = useState(knownLook);
+  const [heldLook, setHeldLook] = useState<Look | null>(null);
+  if (seenLook !== knownLook) {
+    setSeenLook(knownLook);
+    setHeldLook(lookToHold(seenLook, knownLook, note !== null));
+  }
+  /** The look the notes area draws. */
+  const look = heldLook ?? app.look;
+  const lookRef = useRef(look);
+  useEffect(() => {
+    lookRef.current = look;
+  });
+
+  const openFolder = note?.id == null ? undefined : note.folder.path;
+  const openId = note?.id ?? null;
+  useEffect(() => {
+    session.scope = scope;
+    session.chosen = chosen;
+    session.colors = colors;
+    session.categories = chosenCategories;
+    session.note =
+      openId === null || openFolder === undefined
+        ? null
+        : {
+            folder: { path: openFolder },
+            id: openId,
+          };
+    rememberSession();
+  }, [scope, chosen, colors, chosenCategories, openFolder, openId]);
 
   /**
    * Before the page of a shared note goes (ADR 0021): everything typed there is saved first. One
@@ -1366,10 +1180,12 @@ export function useNotesArea(app: AppSettings) {
   const leaveShared = useCallback(
     async (byPerson: boolean): Promise<boolean> => {
       if (viewRef.current !== "shared") return true;
-      const step = leaveStep(await sharedFlush.current(), byPerson, sharedLeaveAnyway.current);
+      const asked = Date.now();
+      const saved = await sharedFlush.current();
+      const step = leaveStep(saved, byPerson, sharedLeaveAnyway.current, asked);
       const warned = sharedWarned.current;
       if (step === "stay") {
-        warnUnsaved(() => sharedLeaving.current.text());
+        warnLeaving(() => sharedLeaving.current.text());
         sharedWarned.current = true;
         return false;
       }
@@ -1386,255 +1202,11 @@ export function useNotesArea(app: AppSettings) {
       }
       return true;
     },
-    [warnUnsaved],
+    [warnLeaving],
   );
 
-  // ---- The editor ------------------------------------------------------------------------------
-
-  const onEditorChange = useCallback(
-    (next: string) => {
-      const open = noteRef.current;
-      if (!open || open.onDesktop) return;
-      textRef.current = next;
-      if (statsTimer.current !== null) window.clearTimeout(statsTimer.current);
-      statsTimer.current = window.setTimeout(() => {
-        statsTimer.current = null;
-        computeStats(textRef.current, noteRef.current);
-        setPreviewTick((tick) => tick + 1);
-      }, STATS_DELAY_MS);
-      if (open.id === null) {
-        void ensureCreated();
-        return;
-      }
-      const key = noteKey({ folder: open.folder, id: open.id });
-      const waiting = pending.current;
-      const version = typedBase(
-        key,
-        waiting === null ? null : { key: noteKey(waiting), version: waiting.base },
-        base.current,
-      );
-      pending.current = { folder: open.folder, id: open.id, text: next, base: version };
-      setDirty(true);
-      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
-    },
-    [computeStats, ensureCreated, flush],
-  );
-  const [lineNumbers, setLineNumbers] = useLineNumbers(AREA_LINE_NUMBERS);
-  useEffect(() => {
-    editor.current?.setLineNumbers(lineNumbers);
-  }, [lineNumbers]);
-  const toggleLineNumbers = () => {
-    setLineNumbers(!lineNumbers);
-  };
-
-  const onEditorChangeRef = useRef(onEditorChange);
-  useEffect(() => {
-    onEditorChangeRef.current = onEditorChange;
-  });
-
-  /**
-   * The editor, created on first use and kept for every note after that. The trash, the settings
-   * and a change of the look replace the element it lives in; then it is made again in the new
-   * one, with the open text (nothing typed is lost: the text and its pending save live here).
-   */
-  const ensureEditor = useCallback((): NoteEditor | null => {
-    const host = editorHost.current;
-    if (editor.current && editorOn.current === host) return editor.current;
-    if (!host) return null;
-    editor.current?.destroy();
-    editorOn.current = host;
-    editor.current = createNoteEditor(host, {
-      text: "",
-      label: t("note.editorLabel"),
-      placeholder: t("notes.placeholder"),
-      taskLabel: t("notes.task"),
-      lineNumbers: readLineNumbers(AREA_LINE_NUMBERS),
-      onCursor: cursor.set,
-      onChange: (text) => {
-        onEditorChangeRef.current(text);
-      },
-      onFocus: (has) => {
-        editorFocused.current = has;
-        if (!has) void flush();
-      },
-      links: {
-        exists: (title) => {
-          const known = targetsRef.current;
-          if (known === null) return null;
-          const wanted = normalizeTitle(title);
-          return known.some((target) => normalizeTitle(target.title) === wanted);
-        },
-        follow: (title) => {
-          followLinkRef.current(title);
-        },
-        suggest: (typed) => linkSuggestions(targetsRef.current ?? [], typed, linkScope()),
-        hint: (title, exists) =>
-          tRef.current(exists === false ? "links.missing" : "links.open", { title }),
-        platform: PLATFORM,
-      },
-      codeCopy: { label: t("code.copy"), copied: t("code.copied"), copy: copyText },
-      hiddenChar: (code) => tRef.current("code.hiddenChar", { code }),
-      due: editorDue(t),
-      calc: editorCalc(t),
-      formatBar: formatBarWords(t, PLATFORM),
-      images: {
-        text: {
-          bind: () => {
-            const folder = noteRef.current?.folder ?? GENERAL_FOLDER;
-            return {
-              words: { copy: t("imageText.copy"), insert: t("imageText.insert") },
-              offered: textOffered,
-              read: (path) => readNoteImageText(folder, path),
-              copy: copyText,
-              notify: (notice) => {
-                const told = { message: t(notice) };
-                if (notice === "imageText.copied") inform(told);
-                else report(told);
-              },
-            };
-          },
-        },
-        scope: () => imagesOf(noteRef.current?.folder ?? GENERAL_FOLDER),
-        words: imageWords,
-        onFailed: fail,
-        onDropped: () => {
-          report({ message: t("image.dropped") });
-        },
-        onShrunk: () => {
-          inform({ message: t("image.shrunk") });
-        },
-        // A note deleted or gone to the desktop leaves the editor as it was.
-        takes: () => noteRef.current !== null && !noteRef.current.onDesktop,
-      },
-    });
-    return editor.current;
-  }, [flush, t, cursor, linkScope, imagesOf, imageWords, textOffered, fail, inform, report]);
-
-  useEffect(
-    () => () => {
-      editor.current?.destroy();
-      editor.current = null;
-    },
-    [],
-  );
-
-  /** Puts `content` into the editor for `open`. */
-  const show = useCallback(
-    (open: Current | null, content: string, focus: boolean) => {
-      const same = open?.id != null && noteRef.current?.id === open.id;
-      if (!same) shownNotes.current += 1;
-      // The note the editor shows already is changed in place: its cursor, its search bar and the
-      // focus stay.
-      const before = noteRef.current;
-      const inPlace =
-        before?.id != null &&
-        open?.id != null &&
-        !before.onDesktop &&
-        noteKey({ folder: before.folder, id: before.id }) ===
-          noteKey({ folder: open.folder, id: open.id }) &&
-        editor.current !== null &&
-        editorOn.current === editorHost.current;
-      noteRef.current = open;
-      textRef.current = content;
-      // A new text in the editor: whatever was refused for the old one is over.
-      conflict.current = null;
-      setNote(open);
-      setRenaming(false);
-      setHeld(false);
-      setUnsaved(false);
-      setDirty(false);
-      setPreviewHtml(null);
-      computeStats(content, open);
-      focusWanted.current = false;
-      if (open !== null && !open.onDesktop) {
-        const view = ensureEditor();
-        if (inPlace) view?.update(content);
-        else view?.load(content);
-        view?.setReadOnly(!writableRef.current);
-        if (focus && view) {
-          requestAnimationFrame(() => {
-            view.focus();
-          });
-        } else if (focus) {
-          focusWanted.current = true;
-        }
-      }
-    },
-    [computeStats, ensureEditor],
-  );
-
-  /** Puts a note into the editor as it was just read; its next save goes against that version. */
-  const showNote = useCallback(
-    (fresh: OpenedNote, focus: boolean) => {
-      const open = current(fresh);
-      base.current = {
-        key: noteKey({ folder: open.folder, id: fresh.id }),
-        version: fresh.version,
-      };
-      show(open, fresh.text, focus);
-    },
-    [show],
-  );
-
-  /** Typed text waits for its save, or a save was refused: the text here wins over a reading. */
-  const textWaits = useCallback(() => pending.current !== null || conflict.current !== null, []);
-
-  /**
-   * The open note's text could not be saved, so what was asked for does not happen and the text
-   * stays. After a change outside nothing is sent again, so nothing else says why: the notice
-   * comes back in case it was closed.
-   */
-  const textStays = useCallback(() => {
-    if (conflict.current !== null) report(changedNotice.current());
-  }, [report]);
-
-  useEffect(() => {
-    editor.current?.setReadOnly(!writable);
-  }, [writable]);
-
-  // A new element for the editor (back from the trash or the settings, another look, the sheet of
-  // the paper look): it gets its editor again, with the open text and, if it had it, the focus.
-  useEffect(() => {
-    if (view !== "browse") return;
-    const open = noteRef.current;
-    if (open === null || open.onDesktop) return;
-    /** A task's line from the open tasks, once its note is in the editor (ADR 0016). */
-    const revealPending = () => {
-      const wanted = pendingLine.current;
-      if (wanted === null || !editor.current) return;
-      pendingLine.current = null;
-      if (open.id !== null && wanted.key === noteKey({ folder: open.folder, id: open.id })) {
-        editor.current.revealLine(wanted.line);
-      }
-    };
-    if (editor.current && editorOn.current === editorHost.current) {
-      revealPending();
-      return;
-    }
-    const focused = editorFocused.current || focusWanted.current;
-    focusWanted.current = false;
-    const fresh = ensureEditor();
-    fresh?.load(textRef.current);
-    fresh?.setReadOnly(!writableRef.current);
-    if (focused) fresh?.focus();
-    revealPending();
-  });
-
-  // Dictation writes into the note open here, and only while it is still that one (ADR 0049).
-  useDictationTarget(() => {
-    const open = noteRef.current;
-    if (view !== "browse" || preview || !writable || open === null || open.onDesktop) return null;
-    if (editor.current === null || editorHost.current?.isConnected !== true) return null;
-    const shownAt = shownNotes.current;
-    return {
-      insert: (text) =>
-        shownNotes.current === shownAt &&
-        noteRef.current?.onDesktop === false &&
-        (editor.current?.dictate(text) ?? false),
-      anchor: () => editorHost.current,
-    };
-  });
+  // Dictation writes into the focused note, and only while it is still that one (ADR 0049).
+  useDictationTarget(() => here.dictationTarget());
 
   // ---- Loading ---------------------------------------------------------------------------------
 
@@ -1669,6 +1241,15 @@ export function useNotesArea(app: AppSettings) {
     void setCardMode(mode).catch(() => null);
   };
 
+  /** The list's order (ADR 0061), chosen as the cards' behavior is. */
+  const [listSortSet, setListSortSet] = useState<ListSort | null>(null);
+  const listSort = listSortSet ?? settings?.listSort ?? "changed";
+  const chooseSort = (sort: ListSort) => {
+    setListSortSet(sort);
+    void setListSort(sort).catch(() => null);
+  };
+  const savedSearches = useSavedSearches({ t, writable, inform, fail });
+
   const reloadList = useCallback(async () => {
     const load = cardsLoading();
     try {
@@ -1680,21 +1261,8 @@ export function useNotesArea(app: AppSettings) {
       setListFailed(false);
       // The titles for links follow every list (ADR 0016): made, renamed, deleted notes.
       reloadTargets();
-      // The open note's sticky note was closed elsewhere: edit it here again, fresh from disk, once
-      // a save on its way has landed.
-      const run = saving.current;
-      await run;
-      const open = noteRef.current;
-      if (open?.id != null) {
-        const row = next.find((r) => sameNote(r, { folder: open.folder, id: open.id ?? "" }));
-        // Never over text that waits or was refused: the next list after it settled shows it.
-        if (row && row.onDesktop !== open.onDesktop && !textWaits()) {
-          const fresh = await readNote(open.folder, open.id);
-          if (noteRef.current === open && !textWaits() && saving.current === run) {
-            showNote(fresh, false);
-          }
-        }
-      }
+      // A note open here whose sticky note was closed elsewhere is edited here again.
+      await Promise.all(panesRef.current.map((pane) => pane.followRows(next)));
     } catch (e) {
       // An empty list here would read as "no notes yet"; the list says it could not load instead.
       if (isReadOnly(e)) fail(e);
@@ -1707,41 +1275,16 @@ export function useNotesArea(app: AppSettings) {
       }
     }
     // `listKey` names the folders in `foldersRef`.
-  }, [listKey, fail, showNote, textWaits, reloadTargets, cardsLoading, cardsLoaded]);
+  }, [listKey, fail, panesRef, reloadTargets, cardsLoading, cardsLoaded]);
 
   useEffect(() => {
     reloadRef.current = reloadList;
   });
 
-  /**
-   * The open note again as its file is now, after a change outside (Hangar, a sync), without a
-   * click: only while nothing typed here waits for its save and no save is on its way. With
-   * unsaved text the next save is refused as `changed`, and that notice asks first.
-   */
-  const refreshOpen = useCallback(async () => {
-    const run = saving.current;
-    await run;
-    const open = noteRef.current;
-    if (open?.id == null || open.onDesktop || creating.current !== null || textWaits()) return;
-    const key = noteKey({ folder: open.folder, id: open.id });
-    let fresh: OpenedNote;
-    try {
-      fresh = await readNote(open.folder, open.id);
-    } catch {
-      // Deleted or unreadable: the list shows what is left, the next save says why.
-      return;
-    }
-    // A save that started while the note was read has taken its text out of `pending`; the text
-    // in the editor is newer than the file read here.
-    if (noteRef.current !== open || textWaits() || saving.current !== run) return;
-    if (base.current?.key === key && base.current.version === fresh.version) return;
-    // The focus stays where it is, as the editor does.
-    showNote(fresh, false);
-  }, [showNote, textWaits]);
-  const refreshRef = useRef(refreshOpen);
-  useEffect(() => {
-    refreshRef.current = refreshOpen;
-  });
+  /** The note in its pane again as its file is now, while nothing typed there waits. */
+  const refreshNote = (ref: NoteRef) => {
+    void panesRef.current.find((pane) => pane.holds(ref))?.refresh();
+  };
 
   // The first list waits for the status: before it, the start level could still change from
   // "Private" to Hangar's project, and the window, shown once its first list is there, would
@@ -1764,13 +1307,17 @@ export function useNotesArea(app: AppSettings) {
       reloadTemplates();
     };
     window.addEventListener("focus", onFocus);
+    const appended = onInboxAppended((said) => {
+      const key = said.new === null ? "inbox.appended" : INBOX_NEW[said.new];
+      inform({ message: tRef.current(key, { title: said.title }) });
+    }).catch(() => null);
     const unlisten = onNotesChanged(() => {
       if (reloadsHeld.current) return;
       reloadFolders();
       reloadCategories();
       setOutsideChanges((n) => n + 1);
       void reloadRef.current();
-      void refreshRef.current();
+      for (const pane of panesRef.current) void pane.refresh();
     }).catch(() => null);
     const tick = window.setInterval(() => {
       setNow(Date.now());
@@ -1779,8 +1326,16 @@ export function useNotesArea(app: AppSettings) {
       window.removeEventListener("focus", onFocus);
       window.clearInterval(tick);
       void unlisten.then((stop) => stop?.());
+      void appended.then((stop) => stop?.());
     };
-  }, [loadStatus, reloadFolders, reloadCategories, reloadTemplates]);
+  }, [loadStatus, panesRef, reloadFolders, reloadCategories, reloadTemplates, inform]);
+
+  useEffect(() => {
+    const unlisten = onScreenClipFailed(fail).catch(() => null);
+    return () => {
+      void unlisten.then((stop) => stop?.());
+    };
+  }, [fail]);
 
   // Search across all notes, shortly after the last keystroke. Filters without a text (ADR 0025)
   // look through every private note, as "All notes" lists them; the rows show filtered.
@@ -1813,7 +1368,9 @@ export function useNotesArea(app: AppSettings) {
                 categories: hit.categories ?? [],
                 pinned: hit.pinned ?? false,
                 archived: hit.archived ?? false,
+                snooze: hit.snooze ?? null,
                 fromImage: hit.fromImage ?? false,
+                symbol: hit.symbol,
                 excerpt: plainExcerpt(hit.excerpt, hit.title),
                 // A hit comes as one line, cut around what was found.
                 lines: [plainExcerpt(hit.excerpt, hit.title)].filter((line) => line !== ""),
@@ -1881,45 +1438,89 @@ export function useNotesArea(app: AppSettings) {
 
   // ---- Opening and creating --------------------------------------------------------------------
 
+  /**
+   * Opens a note: in the pane that has it already, else in the focused one (an empty one first),
+   * or in the zone `at` names (dropped there, "Open beside").
+   */
   const openNote = useCallback(
     /** `quiet`: a note reopened from the session that is gone meanwhile says nothing. */
-    async (ref: NoteRef, focus: boolean, byPerson = true, quiet = false) => {
-      generation.current += 1;
-      const mine = generation.current;
-      // A shared note's page first: its text is saved before another note shows.
-      if (!(await leaveShared(byPerson)) || mine !== generation.current) return;
-      const open = noteRef.current;
-      const same = open?.id != null && sameNote({ folder: open.folder, id: open.id }, ref);
-      if (same) {
-        if (!(await flush())) {
-          // Not saved: reading the note again would put another text over the one typed here.
-          if (mine !== generation.current) return;
-          textStays();
-          setPane("note");
-          setView("browse");
+    async (ref: NoteRef, focus: boolean, byPerson = true, quiet = false, at?: SnapTarget) => {
+      if (at !== undefined) {
+        if (!(await leaveShared(byPerson))) return;
+        const set = await arrange(
+          (now) => placed(now, at.layout, at.zone, paneWith(ref)?.index ?? null, filled),
+          byPerson,
+        );
+        if (!set) return;
+      }
+      const pane =
+        paneWith(ref) ??
+        paneNow(
+          at === undefined
+            ? paneToOpen(arrangementRef.current, taken, aloneRef.current)
+            : arrangementRef.current.focus,
+        );
+      const { flush, generation, saving, settled, showNote, textStays } = pane;
+      const mine = pane.begin(ref);
+      try {
+        // A shared note's page first: its text is saved before another note shows.
+        if (!(await leaveShared(byPerson)) || mine !== generation.current) return;
+        const same = pane.holds(ref);
+        if (same) {
+          if (!(await flush())) {
+            // Not saved: reading the note again would put another text over the one typed here.
+            if (mine !== generation.current) return;
+            focusPane(pane.index);
+            textStays();
+            setPane("note");
+            setView("browse");
+            return;
+          }
+        } else if (!(await leaveAll([pane], byPerson))) {
+          // Not saved: switching would lose the text. The note stays open and says so.
           return;
         }
-      } else if (!(await (byPerson ? leaveByPerson() : leave()))) {
-        // Not saved: switching would lose the text. The note stays open and says so.
-        return;
-      }
-      // A tick on a card may still be on its way to this note: read the text with it.
-      await taskQueue.current;
-      if (mine !== generation.current) return;
-      try {
-        const run = saving.current;
+        // A tick on a card may still be on its way to this note: read the text with it.
+        await taskQueue.current;
+        if (mine !== generation.current) return;
+        // A save that began meanwhile lands first: read before it, the file lacks what it brings.
+        const run = saving.running();
+        await run;
         const opened = await readNote(ref.folder, ref.id);
         if (mine !== generation.current) return;
-        // Typed into the open note while it was read: that text stays and is saved as usual.
-        const typedOn = same && noteRef.current === open && (textWaits() || saving.current !== run);
+        // Typed into the note that goes while the other one was read: that text is saved first.
+        while (!same && !settled()) {
+          if (!(await leaveAll([pane], byPerson)) || mine !== generation.current) return;
+        }
+        // Typed into the open note while it was read: that text stays and is saved as usual. Asked
+        // by the note, not by its object: a new title or color makes a new one.
+        const typedOn =
+          same &&
+          pane.holds(ref) &&
+          (saving.waits() || saving.running() !== run || pane.cardsKeep(opened));
         if (!typedOn) showNote(opened, focus);
+        focusPane(pane.index);
         setPane("note");
         setView("browse");
       } catch (e) {
         if (mine === generation.current && !quiet) fail(e);
+      } finally {
+        pane.arrived(mine);
       }
     },
-    [fail, flush, leave, leaveByPerson, leaveShared, showNote, textStays, textWaits],
+    [
+      aloneRef,
+      arrange,
+      arrangementRef,
+      fail,
+      filled,
+      focusPane,
+      leaveAll,
+      leaveShared,
+      paneNow,
+      paneWith,
+      taken,
+    ],
   );
 
   /**
@@ -1937,16 +1538,26 @@ export function useNotesArea(app: AppSettings) {
       held = "",
       start?: DraftStart,
     ): Promise<"draft" | "stayed"> => {
-      generation.current += 1;
-      const mine = generation.current;
+      // A second draft of one day would become a second editor for its note.
+      const sameDay = panesRef.current.find(({ noteRef }) => {
+        const open = noteRef.current;
+        return start?.today !== undefined && open?.id === null && open.today === start.today.day;
+      });
+      const pane = sameDay ?? paneNow(paneToOpen(arrangementRef.current, taken, aloneRef.current));
+      const { generation, setHeld, settled, show, startText } = pane;
+      const mine = pane.begin(null);
       if (!(await leaveShared(byPerson)) || mine !== generation.current) return "stayed";
-      const left = await (byPerson ? leaveByPerson() : leave());
-      if (!left || mine !== generation.current) return "stayed";
+      do {
+        const left = await leaveAll([pane], byPerson);
+        if (!left || mine !== generation.current) return "stayed";
+      } while (!settled());
+      focusPane(pane.index);
       setView("browse");
       setPane("note");
       const today = start?.today;
       const branch = start?.branch;
-      draftStart.current = held !== "" ? held : (start?.text ?? "");
+      const text = held !== "" ? held : (start?.text ?? "");
+      startText(text, held !== "");
       show(
         {
           folder,
@@ -1959,13 +1570,23 @@ export function useNotesArea(app: AppSettings) {
           ...(today === undefined ? {} : { today: today.day }),
           ...(branch === undefined ? {} : { branch: branch.branch }),
         },
-        held !== "" ? held : (start?.text ?? ""),
+        text,
         focus,
       );
       if (held !== "") setHeld(true);
       return "draft";
     },
-    [leave, leaveByPerson, leaveShared, settings?.newNoteColor, show],
+    [
+      aloneRef,
+      arrangementRef,
+      focusPane,
+      leaveAll,
+      leaveShared,
+      paneNow,
+      panesRef,
+      settings?.newNoteColor,
+      taken,
+    ],
   );
 
   /**
@@ -2083,45 +1704,49 @@ export function useNotesArea(app: AppSettings) {
     document.querySelector<HTMLElement>('[data-focus-id="new"]')?.focus();
   };
 
-  const backToList = useCallback(async () => {
+  const backToList = async () => {
     const open = noteRef.current;
-    generation.current += 1;
+    const mine = here.begin(null);
     // Not saved: the note stays open and says so, instead of losing the text.
-    if (!(await leaveByPerson())) return;
-    show(null, "", false);
+    if (!(await leaveAll([here], true))) return;
+    // Another note opened meanwhile keeps the pane.
+    if (mine !== here.generation.current) return;
+    here.clear();
     setPane("list");
     await reloadRef.current();
     requestAnimationFrame(() => {
       focusRow(open?.id != null ? noteKey({ ...open, id: open.id }) : null);
     });
-  }, [leaveByPerson, show]);
+  };
 
   /**
-   * Saves and closes the open note where the look opens notes only by choice (paperSheet.ts), so
-   * the list shows; `false` when it could not be saved and stays open. `byPerson`: the person
+   * Saves and closes the open notes where the look opens notes only by choice (paperSheet.ts), so
+   * the list shows; `false` when one could not be saved and stays open. `byPerson`: the person
    * asked for the step (see `leaveByPerson`); otherwise no text is ever dropped. `still`: whether
    * the step is still wanted once the note is saved.
    */
   const closeForList = useCallback(
     async (byPerson: boolean, still: () => boolean = () => true): Promise<boolean> => {
-      const open = noteRef.current;
-      if (open === null) return true;
-      generation.current += 1;
-      const mine = generation.current;
-      if (!(await (byPerson ? leaveByPerson() : leave()))) return false;
+      const { focus } = arrangementRef.current;
+      const open = paneNow(focus).noteRef.current;
+      const panes = panesRef.current.filter((pane) => filled(pane.index));
+      if (panes.length === 0) return true;
+      const mine = panes.map((pane) => pane.begin(null));
+      if (!(await leaveAll(panes, byPerson))) return false;
       // Another note opened meanwhile, or the step is no longer wanted.
-      if (mine !== generation.current || !still()) return true;
-      show(null, "", false);
+      if (panes.some((pane, at) => mine[at] !== pane.generation.current) || !still()) return true;
+      for (const pane of panes) pane.clear();
+      put({ ...ONE_NOTE, slots: [focus], focus });
       setPane("list");
       requestAnimationFrame(() => {
         const active = document.activeElement;
         if (active === null || active === document.body) {
-          focusRow(open.id != null ? noteKey({ ...open, id: open.id }) : null);
+          focusRow(open?.id != null ? noteKey({ ...open, id: open.id }) : null);
         }
       });
       return true;
     },
-    [leave, leaveByPerson, show],
+    [arrangementRef, filled, leaveAll, paneNow, panesRef, put],
   );
 
   // The look turned to paper with a note open: saved and closed first, then paper shows its
@@ -2138,6 +1763,40 @@ export function useNotesArea(app: AppSettings) {
       live = false;
     };
   }, [heldLook, closeForList]);
+
+  /**
+   * A new, empty note straight on the desktop (ADR 0064): a sticky note needs its file, and closed
+   * empty it goes again (ADR 0012).
+   */
+  const makingSticky = useRef(false);
+  const newStickyNote = () => {
+    // The second click of a double click, or one while the first note is still on its way.
+    if (!writable || newFolder === null || makingSticky.current) return;
+    makingSticky.current = true;
+    void (async () => {
+      try {
+        const made = await createNote(newFolder, t("notes.untitled"));
+        const at = made.path === null ? GENERAL_FOLDER : { path: made.path };
+        try {
+          await toDesktop(at, made.id);
+        } catch (error) {
+          // Without its window nobody would write into it.
+          await deleteEmptyNote(at, made.id).catch(() => null);
+          throw error;
+        }
+        await reloadRef.current();
+        // With the new count the introduction goes, and its button with it.
+        await listNoteFolders()
+          .then(setFolders)
+          .catch(() => null);
+        setOutsideChanges((n) => n + 1);
+      } catch (error) {
+        fail(error);
+      } finally {
+        makingSticky.current = false;
+      }
+    })();
+  };
 
   const newNote = () => {
     if (!writable || newFolder === null) return;
@@ -2329,7 +1988,7 @@ export function useNotesArea(app: AppSettings) {
             // A request (Hangar's project, a quick note, a capture) says what to show instead.
             const note = reopen;
             reopen = null;
-            if (note !== null && requests.length === 0 && noteRef.current === null) {
+            if (note !== null && requests.length === 0 && !filled(arrangementRef.current.focus)) {
               await reopenRef.current(note);
             }
           });
@@ -2342,7 +2001,7 @@ export function useNotesArea(app: AppSettings) {
       void unlisten.then((stop) => stop?.());
     };
     // Mount only: `rememberedNote` is a state that never changes, so the note is read once.
-  }, [rememberedNote]);
+  }, [arrangementRef, filled, rememberedNote]);
 
   // Quitting and Hangar's `flush`: everything typed goes to disk first.
   useEffect(() => {
@@ -2350,96 +2009,57 @@ export function useNotesArea(app: AppSettings) {
       void (async () => {
         const spoken = dictation.settle();
         const said = typeof spoken === "boolean" ? spoken : await spoken;
-        await (creating.current ?? Promise.resolve(true));
-        const saved = await flush();
         const sharedSaved = await sharedFlush.current();
+        let saved: boolean;
+        do {
+          const all = await Promise.all(panesRef.current.map((pane) => pane.settle()));
+          saved = all.every(Boolean);
+          // Again when one was typed into while another was saved.
+        } while (saved && panesRef.current.some((pane) => !pane.settled()));
         await noteFlushed(said && saved && sharedSaved).catch(() => null);
       })();
     }).catch(() => null);
     return () => {
       void unlisten.then((stop) => stop?.());
     };
-  }, [flush]);
+  }, [panesRef]);
 
+  // The preview of a link to another note (ADR 0069), in the editor and the preview alike.
   useEffect(
-    () => () => {
-      void flush();
-      for (const timer of [saveTimer, statsTimer]) {
-        if (timer.current !== null) window.clearTimeout(timer.current);
-      }
-    },
-    [flush],
+    () =>
+      installLinkPreview({
+        read: async (title, link) => {
+          // Seen from the note the link stands in, which need not be the one in use (ADR 0071).
+          const open = paneAround(link).noteRef.current;
+          const known = targetsRef.current;
+          if (open === null || known === null) throw new Error("The titles are not read yet");
+          const found = resolveLink(known, keyOfFolder(open.folder), title);
+          if (found === null) return null;
+          const note = await readNote({ path: found.path }, found.id);
+          return { title: note.title, text: note.text };
+        },
+        render: async (markdown) => {
+          const { renderMarkdown } = await import("./markdownPreview");
+          return renderMarkdown(markdown, true);
+        },
+        words: {
+          label: (title) => tRef.current("preview.label", { title }),
+          get missing() {
+            return tRef.current("preview.missing");
+          },
+          get failed() {
+            return tRef.current("preview.failed");
+          },
+          get empty() {
+            return tRef.current("preview.empty");
+          },
+          progress: (done, total) => tRef.current("notes.progress", { done, total }),
+        },
+      }),
+    [keyOfFolder, paneAround],
   );
 
-  // Preview: rendered from the text, again after each pause while typing.
-  useEffect(() => {
-    if (!preview) return;
-    let live = true;
-    import("./markdownPreview")
-      .then(({ renderMarkdown }) => {
-        if (!live) return;
-        const known = targetsRef.current;
-        setPreviewHtml(
-          renderMarkdown(
-            textRef.current,
-            !writable,
-            {
-              exists: (title) =>
-                known === null
-                  ? null
-                  : known.some((target) => normalizeTitle(target.title) === normalizeTitle(title)),
-              hint: (title, exists) =>
-                t(exists === false ? "links.missing" : "links.open", { title }),
-            },
-            t("code.copy"),
-            (code) => t("code.hiddenChar", { code }),
-            editorDue(t).format,
-            editorDue(t).repeat?.label,
-          ),
-        );
-      })
-      .catch(() => {
-        if (live) report({ message: t("notes.editorFailed") });
-      });
-    return () => {
-      live = false;
-    };
-  }, [preview, previewTick, note, writable, report, t, targets]);
-
   // ---- Actions on the open note ----------------------------------------------------------------
-
-  const commitRename = async (value: string) => {
-    setRenaming(false);
-    const open = noteRef.current;
-    if (open?.id == null || value.trim() === open.title) return;
-    const title = cleanTitle(value);
-    if (title === null) {
-      report({ message: t("notes.invalidTitle") });
-      return;
-    }
-    try {
-      // Saved first: following the links may rewrite this note too, against its saved version.
-      // Unsaved, the note keeps its title; the failed save says why.
-      if (!(await flush())) return;
-      const relinked = await renameNote(open.folder, open.id, title, true);
-      const renamed = { ...open, title, autoTitled: false };
-      noteRef.current = renamed;
-      setNote(renamed);
-      computeStats(textRef.current, renamed);
-      void reloadRef.current();
-      // Links were rewritten, maybe a link to itself (security review N2): the editor takes the
-      // note as it is now, text and version, while nothing typed waits, so the next save after F2
-      // is no needless conflict.
-      if (relinked !== null && relinked.relinked > 0) await refreshRef.current();
-      if (relinked !== null && relinked.skipped > 0) {
-        // A title with brackets cannot stand in a link: that, not a change, is why.
-        const key = linkable(title) ? "links.relinkSkipped" : "links.relinkUnlinkable";
-        inform({ message: t(key, { count: relinked.skipped }) });
-      }
-    } catch (e) {
-      fail(e);
-    }
-  };
 
   const restore = async (folder: NoteFolder, id: string, title: string) => {
     try {
@@ -2466,20 +2086,23 @@ export function useNotesArea(app: AppSettings) {
     return index < 0 ? null : (keys[index + 1] ?? keys[index - 1] ?? null);
   };
 
+  /** Closes the note in `pane`, saved before; the narrow window then shows the list. */
+  const emptyPane = (pane: NotePane) => {
+    pane.clear();
+    if (pane.index === arrangementRef.current.focus) setPane("list");
+  };
+
   /** Answers whether the note went into the trash. */
   const deleteRef = async (ref: NoteRef, title: string): Promise<boolean> => {
     try {
-      if (
-        noteRef.current?.id != null &&
-        sameNote(ref, { ...noteRef.current, id: noteRef.current.id })
-      ) {
+      const pane = paneOf(ref);
+      if (pane !== null) {
         // The trash would hold the note without the text that could not be saved.
-        if (!(await flush())) {
-          textStays();
+        if (!(await pane.settle())) {
+          pane.textStays();
           return false;
         }
-        show(null, "", false);
-        setPane("list");
+        if (pane.holds(ref)) emptyPane(pane);
       }
       // The focus goes to the row that takes the deleted one's place, else to the search.
       const nextKey = neighbourKey(ref);
@@ -2540,15 +2163,15 @@ export function useNotesArea(app: AppSettings) {
     const open = noteRef.current;
     if (!open) return;
     if (open.id === null) {
-      show(null, "", false);
-      setPane("list");
+      emptyPane(here);
       return;
     }
     void deleteRef({ folder: open.folder, id: open.id }, open.title);
   };
 
   /** `place`: onto the desktop as its own window or as the settings say, or as a tab (ADR 0043). */
-  const putOnDesktop = async (place = toDesktop) => {
+  const putOnDesktop = async (place = toDesktop, pane = here) => {
+    const { leave, noteRef, shownNotes } = pane;
     const open = noteRef.current;
     if (open?.id == null) return;
     const id = open.id;
@@ -2559,10 +2182,24 @@ export function useNotesArea(app: AppSettings) {
       const how = spoken ? await spoken : "nothing";
       if (how === "failed" || how === "timeout" || shownNotes.current !== shownAt) return;
       // Saved and titled first: the sticky note reads the note from disk.
-      if (!(await leave())) return;
-      await place(open.folder, id);
-      const placed = { ...(noteRef.current ?? open), onDesktop: true, archived: false };
-      show(placed, "", false);
+      if (!(await leave())) {
+        pane.textStays();
+        return;
+      }
+      const ref = { folder: open.folder, id };
+      // What was typed now would reach neither the sticky note nor the file.
+      pane.freeze(ref, true);
+      try {
+        await place(open.folder, id);
+      } finally {
+        pane.freeze(ref, false);
+      }
+      // The pane may be closed or show another note by now; the note may show in another one.
+      const there = paneOf(ref);
+      const moved = there?.noteRef.current;
+      if (there != null && moved != null && there.settled()) {
+        there.show({ ...moved, onDesktop: true, archived: false }, "", false);
+      }
       void reloadRef.current();
       afterDesktop();
     } catch (e) {
@@ -2570,14 +2207,8 @@ export function useNotesArea(app: AppSettings) {
     }
   };
 
-  const bringToFront = () => {
-    const open = noteRef.current;
-    if (open?.id == null) return;
-    void toDesktop(open.folder, open.id).catch(fail);
-  };
-
-  const backFromDesktop = async () => {
-    const open = noteRef.current;
+  const backFromDesktop = async (pane: NotePane) => {
+    const open = pane.noteRef.current;
     if (open?.id == null) return;
     try {
       await fromDesktop(open.folder, open.id);
@@ -2588,22 +2219,27 @@ export function useNotesArea(app: AppSettings) {
     }
   };
 
-  /** Is `ref` the note in the editor? */
-  const isOpen = (ref: NoteRef) => {
-    const open = noteRef.current;
-    return open?.id != null && sameNote({ folder: open.folder, id: open.id }, ref);
+  /** The pane that shows `ref`, `null` while none does. */
+  const paneOf = (ref: NoteRef): NotePane | null =>
+    panesRef.current.find((pane) => pane.holds(ref)) ?? null;
+  /** Is `ref` a note open here? */
+  const isOpen = (ref: NoteRef) => paneOf(ref) !== null;
+  /**
+   * What was typed into `ref` goes to its file, if it is open here; `false`: it could not, and a
+   * note changed outside says so again, as its notice may be closed by now.
+   */
+  const saveOpen = async (ref: NoteRef): Promise<boolean> => {
+    const pane = paneOf(ref);
+    if (pane === null || (await pane.settle())) return true;
+    pane.textStays();
+    return false;
   };
 
   /** A color for any note: the open one from its menu, others from their row. */
   const pickColor = (ref: NoteRef, color: NoteColor) => {
     void setNoteColor(ref.folder, ref.id, color)
       .then((saved) => {
-        const open = noteRef.current;
-        if (open?.id != null && sameNote({ folder: open.folder, id: open.id }, ref)) {
-          const next = { ...open, color: saved };
-          noteRef.current = next;
-          setNote(next);
-        }
+        paneOf(ref)?.patch({ color: saved });
         void reloadRef.current();
       })
       .catch(fail);
@@ -2615,133 +2251,48 @@ export function useNotesArea(app: AppSettings) {
     if (open?.id != null) pickColor({ folder: open.folder, id: open.id }, color);
   };
 
+  /** Gives a note the sign before its title, or takes it away (ADR 0079): shown at once. */
+  const pickSymbol = (ref: NoteRef, symbol: string | null) => {
+    const shown = (row: Row) =>
+      sameNote(row, ref) ? { ...row, symbol: symbol ?? undefined } : row;
+    setList((old) => old?.map(shown) ?? old);
+    setHits((old) => (old === null ? old : { ...old, rows: old.rows.map(shown) }));
+    void setNoteSymbol(ref.folder, ref.id, symbol)
+      .then((saved) => {
+        paneOf(ref)?.patch({ symbol: saved ?? undefined });
+      })
+      .catch(fail)
+      .finally(() => void reloadRef.current());
+  };
+
+  /** "Symbol …" of a note's menu: the choice takes the menu's place. */
+  const symbolItem = (ref: NoteRef, chosen: string | undefined): MenuItem[] =>
+    writable && menu !== null
+      ? [
+          {
+            type: "action",
+            key: "symbol",
+            label: t("symbol.menu"),
+            leading: chosen === undefined ? undefined : <SymbolMark symbol={chosen} />,
+            run: () => {
+              const at = "at" in menu ? menu.at : undefined;
+              setMenu({
+                kind: "symbol",
+                anchor: menu.anchor,
+                ref: { folder: ref.folder, id: ref.id },
+                chosen,
+                ...(at === undefined ? {} : { at }),
+              });
+            },
+          },
+        ]
+      : [];
+
   /** An action on a note's file; the open note is saved first, so the file has every word. */
   const withSaved = (ref: NoteRef, action: (folder: NoteFolder, id: string) => Promise<void>) => {
-    void (isOpen(ref) ? flush() : taskQueue.current)
+    void (isOpen(ref) ? saveOpen(ref) : taskQueue.current)
       .then(() => action(ref.folder, ref.id))
       .catch(fail);
-  };
-
-  /** The open text to the clipboard (a held draft), so it survives. */
-  const copyOpenText = async () => {
-    if (await copyText(textRef.current)) inform({ message: t("notes.copied") });
-    else report({ message: t("notes.copyFailed") });
-  };
-
-  const togglePreview = () => {
-    const open = noteRef.current;
-    if (open?.id == null) return;
-    const key = noteKey({ folder: open.folder, id: open.id });
-    if (previewNotes.has(key)) previewNotes.delete(key);
-    else previewNotes.add(key);
-    rememberSession();
-    setPreviewTick((tick) => tick + 1);
-  };
-
-  /** A copy button of the preview says "Copied" for a moment, then its label again. */
-  const showCopied = (button: HTMLButtonElement, label: string, copied: string) => {
-    const said = button.querySelector("span");
-    const set = (done: boolean) => {
-      button.classList.toggle("md-code-copied", done);
-      button.title = done ? copied : label;
-      button.setAttribute("aria-label", done ? copied : label);
-      if (said !== null) said.textContent = done ? copied : "";
-    };
-    set(true);
-    // A second click within the moment starts the moment again, as the editor's button does.
-    const running = copiedTimers.get(button);
-    if (running !== undefined) window.clearTimeout(running);
-    copiedTimers.set(
-      button,
-      window.setTimeout(() => {
-        copiedTimers.delete(button);
-        set(false);
-      }, COPIED_MS),
-    );
-  };
-
-  /** The link of the preview an event landed on (ADR 0016), `null` for anything else. */
-  const previewLink = (target: EventTarget): string | null => {
-    if (!(target instanceof Element)) return null;
-    const link = target.closest<HTMLElement>(".md-note-link");
-    return link?.dataset["noteLink"] ?? null;
-  };
-
-  /** Enter or Space on a link of the preview follows it, as a click does. */
-  const onPreviewKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    const title = previewLink(event.target);
-    if (title === null) return;
-    event.preventDefault();
-    followLinkRef.current(title);
-  };
-
-  /**
-   * A click on a checkbox in the preview ticks the task in the text, through the editor; one on a
-   * code block's copy button copies the block (ADR 0024) and says "Copied" on the button a moment.
-   */
-  const onPreviewClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const title = previewLink(event.target);
-    if (title !== null) {
-      event.preventDefault();
-      followLinkRef.current(title);
-      return;
-    }
-    const copy = event.target instanceof Element ? event.target.closest(".md-code-copy") : null;
-    if (copy instanceof HTMLButtonElement) {
-      event.preventDefault();
-      const code = copy.parentElement?.querySelector("pre code")?.textContent ?? "";
-      void copyText(code.endsWith("\n") ? code.slice(0, -1) : code).then((done) => {
-        if (done) showCopied(copy, t("code.copy"), t("code.copied"));
-      });
-      return;
-    }
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement) || !target.classList.contains("md-task")) return;
-    const line = Number(target.dataset["line"]);
-    if (!Number.isInteger(line) || !writable) {
-      event.preventDefault();
-      return;
-    }
-    if (toggleTaskAtLine(textRef.current, line) === textRef.current) return;
-    tickOpenNote(line);
-    setPreviewTick((tick) => tick + 1);
-  };
-
-  /** "Ticked, next on …" with a way back, after a repeating task got its next turn (ADR 0046). */
-  const sayRepeated = (next: string, undo: () => void) => {
-    const notice: Notice = {
-      message: t("reminder.next", { date: editorDue(t).format(next) }),
-      action: {
-        label: t("notes.undo"),
-        run: () => {
-          setNotices((slots) => clearNotice(slots, "info", notice));
-          undo();
-        },
-      },
-    };
-    inform(notice);
-  };
-
-  /** A tick in the open note, through its editor, so one undo takes it back. */
-  const tickOpenNote = (line: number) => {
-    const open = editor.current;
-    const next = open?.toggleTask(line) ?? null;
-    computeStats(textRef.current, noteRef.current);
-    if (open === null || next === null) return;
-    const after = textRef.current;
-    sayRepeated(next, () => {
-      // Only the tick itself: anything typed since stays as it is.
-      if (editor.current !== open || textRef.current !== after) {
-        // Changed since: the same words as on a card and the tasks page.
-        const message = errorMessage("changed", "save");
-        if (message !== null) report(toNotice(message));
-        return;
-      }
-      open.edit("undo");
-      computeStats(textRef.current, noteRef.current);
-      setPreviewTick((tick) => tick + 1);
-    });
   };
 
   /** The text before a tick back, only while nothing changed the note since. */
@@ -2749,7 +2300,7 @@ export function useNotesArea(app: AppSettings) {
     void (async () => {
       // What was typed into the open note since goes to disk first: the write back is then refused
       // as changed, instead of putting the old text under it. Not saved: nothing is taken back.
-      if (isOpen(ref) && !(await flush())) return;
+      if (!(await saveOpen(ref))) return;
       try {
         await writeNote(ref.folder, ref.id, previous, version);
       } catch (e) {
@@ -2758,7 +2309,7 @@ export function useNotesArea(app: AppSettings) {
         else report(toNotice(message, "save"));
       }
       setOutsideChanges((n) => n + 1);
-      if (isOpen(ref)) void refreshRef.current();
+      refreshNote(ref);
       await reloadRef.current();
     })();
   };
@@ -2771,8 +2322,9 @@ export function useNotesArea(app: AppSettings) {
    */
   const toggleRowTask = (row: Row, line: number, source: string) => {
     if (!writableRef.current || row.onDesktop) return;
-    if (isOpen(row)) {
-      tickOpenNote(line);
+    const pane = paneOf(row);
+    if (pane !== null) {
+      pane.tickOpenNote(line);
       return;
     }
     taskQueue.current = taskQueue.current.then(async () => {
@@ -2809,7 +2361,9 @@ export function useNotesArea(app: AppSettings) {
         // shows the note as it is now, and the tick is not set.
         const version = await writeNote(row.folder, row.id, next, fresh.version);
         setNotices((slots) =>
-          slots.error?.source === "save" ? clearNotice(slots, "error") : slots,
+          slots.error?.source === "save" && slots.error.pane === undefined
+            ? clearNotice(slots, "error")
+            : slots,
         );
         if (ticked.next !== null) {
           sayRepeated(ticked.next, () => {
@@ -2899,15 +2453,15 @@ export function useNotesArea(app: AppSettings) {
   };
   useEffect(() => {
     followLinkFromRef.current = followLinkFrom;
-    followLinkRef.current = (title) => {
-      const open = noteRef.current;
-      const from = open?.folder ?? newFolder ?? GENERAL_FOLDER;
+    followLinkRef.current = (title, index) => {
+      const pane = paneNow(index);
+      const from = pane.noteRef.current?.folder ?? newFolder ?? GENERAL_FOLDER;
       // A link is followed the way that never drops text (security review N1): a click on a link
       // never counts as the second try of "leave anyway", so two clicks while saving fails keep
       // the note open with its text; the warning with "Copy as Markdown" still says why.
       void (async () => {
-        if (!(await leave())) {
-          warnUnsaved();
+        if (!(await pane.leave())) {
+          pane.warnUnsaved();
           return;
         }
         await followLinkFrom(title, from, false);
@@ -2917,8 +2471,44 @@ export function useNotesArea(app: AppSettings) {
 
   /** A task's text in the open tasks: its note opens with the cursor on that line. */
   const openNoteAt = (ref: NoteRef, line: number) => {
-    pendingLine.current = { key: noteKey(ref), line };
+    // Whichever pane gets the note shows the line.
+    for (const pane of panesRef.current) pane.awaitLine(ref, line);
     void openNote(ref, true);
+  };
+
+  /** A source of an answer: its note at the passage, where that stands now. */
+  const openSource = async (source: Source, passage: Passage) => {
+    const ref: NoteRef = { folder: { path: source.path }, id: source.id };
+    try {
+      const { text } = await readNote(ref.folder, ref.id);
+      openNoteAt(ref, findLine(text, passage));
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  /** An answer of "Ask your notes" as a new private note, by the person's click (ADR 0070). */
+  const saveAnswer = async (text: string, title: string) => {
+    if (!writable) return;
+    const folder = GENERAL_FOLDER;
+    try {
+      const made = await createNote(folder, title);
+      try {
+        await writeNote(folder, made.id, text);
+      } catch (e) {
+        // The answer stays on its page; no empty note stays behind.
+        await deleteEmptyNote(folder, made.id).catch(() => null);
+        throw e;
+      }
+      await renameNote(folder, made.id, title, true).catch(fail);
+      reloadFolders();
+      setQuery("");
+      setScope(scopeForFolder(folder));
+      await openNote({ folder, id: made.id }, true);
+      void reloadRef.current();
+    } catch (e) {
+      fail(e);
+    }
   };
 
   /**
@@ -2930,7 +2520,7 @@ export function useNotesArea(app: AppSettings) {
     const ref: NoteRef = { folder: { path: group.path }, id: group.id };
     try {
       const written = await setTaskDone(ref.folder, ref.id, line, done, group.version);
-      if (isOpen(ref)) void refreshRef.current();
+      refreshNote(ref);
       const { version, previous, next } = written;
       if (next === null || previous === null) return { kind: "done", version };
       sayRepeated(next, () => {
@@ -2949,10 +2539,70 @@ export function useNotesArea(app: AppSettings) {
     }
   };
 
+  /**
+   * A task moved to another day on the calendar (ADR 0062): the note is read again and written
+   * only while it is still at the version the page read, so a note changed meanwhile is never
+   * written over and no other line is ever changed. "Undo" brings the old date back.
+   */
+  const moveTaskDue = async (
+    group: TaskGroup,
+    task: TaskItem,
+    day: string,
+  ): Promise<string | null> => {
+    if (!writableRef.current || group.onDesktop) return null;
+    const ref: NoteRef = { folder: { path: group.path }, id: group.id };
+    const changed = () => {
+      inform({ message: t("calendar.changed", { title: group.title }) });
+    };
+    try {
+      const fresh = await readNote(ref.folder, ref.id);
+      if (fresh.onDesktop) {
+        inform({ message: t("calendar.onDesktop") });
+        return null;
+      }
+      const next = fresh.version === group.version && moveDue(fresh.text, task.line, task, day);
+      if (next === false || next === null) {
+        changed();
+        return null;
+      }
+      const version = await writeNote(ref.folder, ref.id, next, fresh.version);
+      setOutsideChanges((n) => n + 1);
+      refreshNote(ref);
+      void reloadRef.current();
+      const notice: Notice = {
+        message: t("calendar.moved", { date: editorDue(t).format(day) }),
+        action: {
+          label: t("notes.undo"),
+          run: () => {
+            setNotices((slots) => clearNotice(slots, "info", notice));
+            takeBack(ref, fresh.text, version);
+          },
+        },
+      };
+      inform(notice);
+      return version;
+    } catch (e) {
+      if (isChanged(e)) {
+        changed();
+        return null;
+      }
+      const message = errorMessage(e, "action");
+      if (message === null) fail(e);
+      else report(toNotice(message));
+      return null;
+    }
+  };
+
   const newLockedRef = useRef<() => void>(() => undefined);
   // Shortcuts: Ctrl+Shift+N quick note, F2 rename, and the formatting keys inside the editor.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // While the command search is open the keys are its own: nothing happens behind it. Printing
+      // stays caught, so the WebView never prints the window.
+      if (event.target instanceof Element && event.target.closest(".command-palette") !== null) {
+        if (matchPrintShortcut(event, PLATFORM)) event.preventDefault();
+        return;
+      }
       const hub = matchHubShortcut(event, PLATFORM);
       if (hub === "quickNote") {
         event.preventDefault();
@@ -3006,6 +2656,8 @@ export function useNotesArea(app: AppSettings) {
       if (!(editorHost.current?.contains(target) ?? false)) return;
       const action = matchNoteShortcut(event, PLATFORM);
       if (action === null || action === "leave" || action === "newNote") return;
+      // Without a selected text Ctrl+K is the command search's (NotesArea.tsx, ADR 0059).
+      if (action === "link" && editor.current?.linksSelection() !== true) return;
       event.preventDefault();
       event.stopPropagation();
       editor.current?.format(action);
@@ -3014,81 +2666,10 @@ export function useNotesArea(app: AppSettings) {
     return () => {
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [newFolder, startDraft, view]);
-
-  /**
-   * The open note again as its file is now, after the person confirmed in the notice that their
-   * change goes. Never without that confirmation.
-   */
-  const reloadChanged = async () => {
-    const open = noteRef.current;
-    if (open?.id == null) return;
-    try {
-      const fresh = await readNote(open.folder, open.id);
-      if (noteRef.current !== open) return;
-      if (saveTimer.current !== null) {
-        window.clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-      }
-      pending.current = null;
-      leaveAnyway.current.reset();
-      setNotices((slots) => clearNotice(clearNotice(slots, "unsaved"), "error"));
-      showNote(fresh, true);
-      void reloadRef.current();
-    } catch (e) {
-      fail(e);
-    }
-  };
-
-  /** "Changed outside" with "Reload" (asks first) and "Copy as Markdown". */
-  const conflictNotice = (): Notice => ({
-    message: t("error.changed"),
-    source: "save",
-    action: {
-      label: t("notes.reloadNote"),
-      run: () => {
-        report({
-          message: t("notes.reloadDiscards"),
-          source: "save",
-          action: {
-            label: t("notes.reloadConfirm"),
-            run: () => {
-              void reloadChanged();
-            },
-          },
-          secondAction: {
-            label: t("notes.reloadCancel"),
-            run: () => {
-              report(conflictNotice());
-            },
-          },
-        });
-      },
-    },
-    secondAction: {
-      label: t("notes.copyMarkdown"),
-      run: () => {
-        // The result shows inside the notice itself, as in the warning on leaving.
-        void copyText(textRef.current).then((copied) => {
-          setNotices((slots) =>
-            slots.error === null
-              ? slots
-              : {
-                  ...slots,
-                  error: {
-                    ...slots.error,
-                    detail: t(copied ? "notes.copied" : "notes.copyFailed"),
-                  },
-                },
-          );
-        });
-      },
-    },
-  });
+  }, [editor, editorHost, newFolder, noteRef, setRenaming, startDraft, view]);
 
   // The one helpful button of an error (errors.ts) does what its label says.
   useEffect(() => {
-    changedNotice.current = conflictNotice;
     errorActions.current = {
       openFolder: () => {
         void revealNotesFolder(noteRef.current?.folder ?? newFolder ?? GENERAL_FOLDER).catch(fail);
@@ -3108,15 +2689,26 @@ export function useNotesArea(app: AppSettings) {
 
   // ---- What the list shows ---------------------------------------------------------------------
 
+  const today = useToday();
+  // Notes put away until a later day are not listed; the search still finds them (ADR 0074).
+  const sortedList = useMemo(
+    () => (list === null ? null : sortRows(withoutAway(list, today), listSort, language)),
+    [list, listSort, language, today],
+  );
+  const sortedHits = useMemo(
+    () => (hits === null ? null : sortRows(hits.rows, listSort, language)),
+    [hits, listSort, language],
+  );
   const searching = query.trim() !== "";
   /** The search holds filters (ADR 0025): "nothing found" then says "matches", not "contains". */
   const searchFiltered = searched.filters !== null;
   const shownHits =
     searching &&
+    sortedHits !== null &&
     hits?.query === query.trim() &&
     hits.text === searchText &&
     hits.wantsTasks === wantsTasks
-      ? filteredRows(hits.rows, searched.filters, (row) => ({
+      ? filteredRows(sortedHits, searched.filters, (row) => ({
           color: row.color,
           onDesktop: row.onDesktop,
           project: row.folder.path === null ? null : folderName(row.folder.path),
@@ -3128,7 +2720,7 @@ export function useNotesArea(app: AppSettings) {
       : null;
   /** `has:tasks` could not read every note: the list may miss some (said once the answer is in). */
   const tasksCut = shownHits !== null && wantsTasks && hits?.cut === true;
-  const allRows = cards.shown(shownHits ?? (searching ? [] : (list ?? [])));
+  const allRows = cards.shown(shownHits ?? (searching ? [] : (sortedList ?? [])));
   /** The chosen categories that still exist. */
   const shownCategories = liveChoice(chosenCategories, categories);
   // Any chosen color and any chosen category; each count says what a click on it would show.
@@ -3145,6 +2737,14 @@ export function useNotesArea(app: AppSettings) {
   /** Rows name their project only where notes of several projects meet: All, and the search. */
   const listLines: ListLines = settings?.listLines ?? 2;
   const noteTint: NoteTint = settings?.noteTint ?? "calm";
+  const density = densityOf(settings?.density);
+  const listPictures = settings?.listPictures ?? true;
+  const toggleListPictures = () => {
+    if (settings === null) return;
+    void setSettings(settingsWith(settings, look, { listPictures: !listPictures }))
+      .then(app.applySaved)
+      .catch(fail);
+  };
   const showProject = shownScope.kind === "all" || searching;
 
   /** How many notes a scope holds, once the folders are known. */
@@ -3164,6 +2764,8 @@ export function useNotesArea(app: AppSettings) {
    * search, no filter, no second "New note"). An empty area while other areas hold notes is not
    * this; its list says so and offers "New note" there.
    */
+  /** Every note of the shown area is put away until later. */
+  const allAway = list !== null && list.length > 0 && sortedList?.length === 0;
   const emptyMode =
     view === "browse" &&
     !searching &&
@@ -3174,6 +2776,39 @@ export function useNotesArea(app: AppSettings) {
     note === null &&
     archivedCount === 0 &&
     (allCount === undefined || allCount === 0);
+
+  /** The introduction (ADR 0064), in place of the empty state of a person new to the app. */
+  const introState = {
+    waits: settings?.intro === true,
+    ended: introEnded,
+    writable,
+    notes: allCount,
+    archived: archivedCount,
+  };
+  const introShows = introShown(introState, emptyMode && canCreate);
+  const storeIntroEnd = (onError: (error: unknown) => void) => {
+    setIntroEnded(true);
+    if (settings === null) return;
+    setSettings(settingsWith(settings, app.look, { intro: false }))
+      .then(app.applySaved)
+      .catch(onError);
+  };
+  const introIsOver = introOver(introState);
+  const endIntroRef = useRef(storeIntroEnd);
+  useEffect(() => {
+    endIntroRef.current = storeIntroEnd;
+  });
+  useEffect(() => {
+    // Nobody asked for this, so a failed save stays quiet; the next start tries again.
+    if (introIsOver) endIntroRef.current(() => undefined);
+  }, [introIsOver]);
+  const skipIntro = () => {
+    storeIntroEnd(fail);
+    // The button goes with the introduction; "New note" stands where it stood.
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('[data-focus-id="new"]')?.focus();
+    });
+  };
 
   /**
    * The projects of the sidebar and of the project menu: every working folder with notes, the one
@@ -3290,28 +2925,6 @@ export function useNotesArea(app: AppSettings) {
     folder.path === null ? general : folderName(folder.path);
   const progressText = (progress: ChecklistProgress) =>
     t("notes.progress", { done: progress.done, total: progress.total });
-  const shownTitle =
-    note === null
-      ? ""
-      : note.id === null
-        ? // A draft of the note of the day has its date as its title from the start.
-          (stats.autoTitle ?? (note.title === "" ? t("notes.quickNote") : note.title))
-        : (stats.autoTitle ?? note.title);
-  /**
-   * The large title is left out where it would only repeat the first line: a note whose title
-   * follows its first line (a new one, "Note 3", a title taken from the text) or whose first line
-   * reads as its title. F2 and "Rename" still show the title field.
-   */
-  const titleShown =
-    note !== null &&
-    (renaming ||
-      !(
-        (note.id === null && note.title === "") ||
-        note.autoTitled ||
-        isUntitled(note.title, UNTITLED_BASES) ||
-        stats.autoTitle !== null ||
-        stats.firstTitle === note.title
-      ));
   const quickKeys = hubShortcutLabel("quickNote", PLATFORM, t);
 
   const visibleKeys = visible.map((row) => noteKey(row));
@@ -3356,6 +2969,11 @@ export function useNotesArea(app: AppSettings) {
   ) => {
     // Shift and an arrow extend the selection instead of only moving the focus (ADR 0033).
     if (selection.onKey(row, index, event, nearest)) return;
+    if (steps.offered && matchBesideShortcut(event)) {
+      event.preventDefault();
+      steps.openBeside(row);
+      return;
+    }
     const direction = arrowDirection(event);
     if (nearest && direction !== null) {
       event.preventDefault();
@@ -3409,7 +3027,10 @@ export function useNotesArea(app: AppSettings) {
 
   /** Opens a menu at its button, or closes it when that one is open already. */
   const toggleMenu = (
-    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory" | "sharedColor">,
+    kind: Exclude<
+      MenuKind,
+      "row" | "rowColor" | "symbol" | "navColor" | "navCategory" | "navSearch" | "sharedColor"
+    >,
     event: React.MouseEvent<HTMLElement>,
   ) => {
     const anchor = event.currentTarget;
@@ -3418,7 +3039,10 @@ export function useNotesArea(app: AppSettings) {
 
   /** Opens a menu at `anchor` from the keyboard (the project tab's Down and Enter). */
   const openMenu = (
-    kind: Exclude<MenuKind, "row" | "rowColor" | "navColor" | "navCategory" | "sharedColor">,
+    kind: Exclude<
+      MenuKind,
+      "row" | "rowColor" | "symbol" | "navColor" | "navCategory" | "navSearch" | "sharedColor"
+    >,
     anchor: HTMLElement,
   ) => {
     setMenu({ kind, anchor });
@@ -3539,6 +3163,69 @@ export function useNotesArea(app: AppSettings) {
   const renamable = (color: NoteColor) =>
     !isCustomColor(color) || ownColors.some((own) => own.color === color);
 
+  // ---- Moving a part into its own note, merging notes (ADR 0075) ------------------------------
+
+  /** Saves what was typed in every pane; `false`: a note of `refs` could not be, and says so. */
+  const saveAll = async (refs: readonly NoteRef[]): Promise<boolean> => {
+    await taskQueue.current;
+    let saved = true;
+    for (const pane of panesRef.current) {
+      if ((await pane.settle()) || !refs.some((ref) => pane.holds(ref))) continue;
+      pane.textStays();
+      saved = false;
+    }
+    return saved;
+  };
+  /** Whether a note is no longer where it was; one that cannot be read may still be there. */
+  const isGone = (ref: NoteRef): Promise<boolean> =>
+    readNote(ref.folder, ref.id).then(
+      () => false,
+      (error: unknown) => storageError(error) === "not-found",
+    );
+  const restructure = useRestructure({
+    t,
+    language,
+    writable: () => writableRef.current,
+    pane: () => arrangementRef.current.focus,
+    editor: (index) => paneNow(index).editor.current,
+    open: (index) => {
+      const open = paneNow(index).noteRef.current;
+      return open?.id == null || open.onDesktop ? null : { folder: open.folder, id: open.id };
+    },
+    hold: (on) => {
+      for (const pane of panesRef.current) pane.holdStill(on);
+    },
+    flush: saveAll,
+    version: (ref) => paneWith(ref)?.saving.versionOf(noteKey(ref)) ?? null,
+    reload: async (refs) => {
+      reloadFolders();
+      reloadCategories();
+      setOutsideChanges((n) => n + 1);
+      await reloadRef.current();
+      for (const pane of panesRef.current) {
+        const ref = refs.find((each) => pane.holds(each));
+        if (ref !== undefined && pane.settled() && (await isGone(ref))) {
+          if (pane.holds(ref) && pane.settled()) emptyPane(pane);
+        } else await pane.refresh();
+      }
+    },
+    openNote: async (ref, index) => {
+      // The focus may have gone elsewhere meanwhile, and so may the pane's place have.
+      if (!taken(index)) focusPane(index);
+      await openNote(ref, true);
+    },
+    inform,
+    report,
+    dismiss: (notice) => {
+      setNotices((slots) => clearNotice(slots, "info", notice));
+    },
+    fail,
+    place: projectLabel,
+  });
+  useEffect(() => {
+    splitRef.current = restructure.split;
+  });
+
   // ---- The selection of notes (ADR 0033) -----------------------------------------------------
 
   /**
@@ -3552,45 +3239,47 @@ export function useNotesArea(app: AppSettings) {
     mode: "archive" | "delete",
   ): Promise<{ ok: boolean; gone: NoteRef[] }> => {
     await taskQueue.current;
-    const before = noteRef.current;
-    if (before?.id == null || !refs.some((ref) => isOpen(ref))) return { ok: true, gone: [] };
-    const ref: NoteRef = { folder: before.folder, id: before.id };
-    if (mode === "delete") {
-      if (!(await flush())) return { ok: false, gone: [] };
-      show(null, "", false);
-      setPane("list");
-      return { ok: true, gone: [] };
+    const panes = panesRef.current.filter((pane) => refs.some((ref) => pane.holds(ref)));
+    // All of them first: one that cannot be saved leaves every note as it is.
+    for (const ref of refs) if (!(await saveOpen(ref))) return { ok: false, gone: [] };
+    const gone: NoteRef[] = [];
+    for (const pane of panes) {
+      const open = pane.noteRef.current;
+      if (open?.id == null) continue;
+      if (mode === "archive") {
+        const goes = holdsNothing(pane);
+        if (!(await pane.leave())) return { ok: false, gone };
+        // It held nothing and is gone: nothing to archive.
+        if (goes) gone.push({ folder: open.folder, id: open.id });
+        else continue;
+      } else if (!(await pane.settle())) return { ok: false, gone };
+      if (pane.holds({ folder: open.folder, id: open.id })) emptyPane(pane);
     }
-    const goes =
-      !before.onDesktop &&
-      textRef.current.trim() === "" &&
-      (before.autoTitled || before.today !== undefined || before.branch !== undefined);
-    if (!(await leave())) return { ok: false, gone: [] };
-    if (goes) {
-      // It held nothing and is gone: nothing to archive.
-      show(null, "", false);
-      setPane("list");
-      return { ok: true, gone: [ref] };
-    }
-    return { ok: true, gone: [] };
+    return { ok: true, gone };
+  };
+
+  /** A new note left empty: leaving it deletes it. */
+  const holdsNothing = (pane: NotePane): boolean => {
+    const open = pane.noteRef.current;
+    return (
+      open !== null &&
+      !open.onDesktop &&
+      pane.textRef.current.trim() === "" &&
+      (open.autoTitled || open.today !== undefined || open.branch !== undefined)
+    );
   };
 
   /** The open note, archived with the others, closes once what was typed meanwhile is saved. */
   const closeOpen = async (refs: readonly NoteRef[]) => {
-    if (!refs.some((ref) => isOpen(ref))) return;
-    if ((await flush()) && refs.some((ref) => isOpen(ref))) {
-      show(null, "", false);
-      setPane("list");
+    for (const ref of refs) {
+      const pane = paneOf(ref);
+      if (pane !== null && (await pane.settle()) && pane.holds(ref)) emptyPane(pane);
     }
   };
 
   /** The open note's color follows a color set from the selection. */
   const setOpenColor = (ref: NoteRef, color: NoteColor) => {
-    const open = noteRef.current;
-    if (open?.id == null || !sameNote({ folder: open.folder, id: open.id }, ref)) return;
-    const next = { ...open, color };
-    noteRef.current = next;
-    setNote(next);
+    paneOf(ref)?.patch({ color });
   };
 
   const selection = useSelection({
@@ -3628,10 +3317,41 @@ export function useNotesArea(app: AppSettings) {
       await reloadRef.current();
     },
     focusRow,
+    merge: restructure.askMerge,
   });
+
+  /** What the person does with the notes side by side (ADR 0071). */
+  const steps = usePaneSteps({ t, view, side, openNote, emptyPane, inform });
+  /** The row of a pane's note while the list has it. */
+  const rowOf = (pane: NotePane): Row | undefined => {
+    const open = pane.note;
+    if (open?.id == null) return undefined;
+    const ref = { folder: open.folder, id: open.id };
+    return allRows.find((row) => sameNote(row, ref));
+  };
+  /** The menu's "Open beside", where notes can stand side by side. */
+  const besideItem = (row: Row): MenuItem[] =>
+    steps.offered
+      ? [
+          {
+            type: "action",
+            key: "beside",
+            label: t("panes.beside"),
+            icon: <LayoutPicture layout="pair" zone={1} />,
+            shortcut: besideLabels(PLATFORM, t).key,
+            run: () => {
+              steps.openBeside(row);
+            },
+          },
+        ]
+      : [];
 
   /** A click on a row: with Ctrl or Shift it chooses the note, else it opens it. */
   const onRowClick = (row: Row, event: React.MouseEvent<HTMLElement>) => {
+    if (steps.offered && isBesideClick(event)) {
+      steps.openBeside(row);
+      return;
+    }
     if (selection.onClick(row, event)) return;
     void openNote(row, !row.onDesktop);
   };
@@ -3643,8 +3363,9 @@ export function useNotesArea(app: AppSettings) {
   };
 
   const rowToDesktop = (row: Row, place = toDesktop) => {
-    if (isOpen(row) && !row.onDesktop) {
-      void putOnDesktop(place);
+    const pane = paneOf(row);
+    if (pane !== null && !row.onDesktop) {
+      void putOnDesktop(place, pane);
       return;
     }
     // A tick on its card is written first; the sticky note then reads the note with it.
@@ -3657,7 +3378,10 @@ export function useNotesArea(app: AppSettings) {
 
   const renameRow = (row: Row) => {
     void (isOpen(row) ? Promise.resolve() : openNote(row, false)).then(() => {
-      if (isOpen(row) && writableRef.current) setRenaming(true);
+      const pane = paneOf(row);
+      if (pane === null || !writableRef.current) return;
+      focusPane(pane.index);
+      pane.setRenaming(true);
     });
   };
 
@@ -3676,6 +3400,20 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /**
+   * What a note is put away until: as the list or the search holds it, else (opened from another
+   * area) as the open note does.
+   */
+  const snoozeOf = (ref: NoteRef): Snooze | null => {
+    const row =
+      list?.find((each) => sameNote(each, ref)) ?? hits?.rows.find((each) => sameNote(each, ref));
+    if (row !== undefined) return row.snooze ?? null;
+    const open = side.panes.find(
+      ({ note }) => note?.id != null && sameNote({ folder: note.folder, id: note.id }, ref),
+    );
+    return open?.note?.snooze ?? null;
+  };
+
+  /**
    * Moves a note into the archive or brings it back (ADR 0032), then the notice with "Undo" for
    * the opposite step. The open note is saved first and closed when it goes: a note the list does
    * not show is not left in the editor. Answers whether the state changed.
@@ -3687,44 +3425,39 @@ export function useNotesArea(app: AppSettings) {
     undoable = true,
   ): Promise<boolean> => {
     if (!writableRef.current) return false;
+    // The archive ends the day a note was put away until; its "Undo" gives it back (ADR 0074).
+    const held = archived ? snoozeOf(ref) : null;
     try {
       let shownTitle = title;
-      if (archived && isOpen(ref)) {
+      const pane = paneOf(ref);
+      if (archived && pane !== null) {
         // As on leaving: saved, a new note titled from its first line, an empty new note dropped.
-        const before = noteRef.current;
-        const goes =
-          before !== null &&
-          !before.onDesktop &&
-          textRef.current.trim() === "" &&
-          (before.autoTitled || before.today !== undefined || before.branch !== undefined);
-        if (!(await leave())) return false;
+        const goes = holdsNothing(pane);
+        if (!(await pane.leave())) {
+          pane.textStays();
+          return false;
+        }
         if (goes) {
           // It held nothing and is gone: nothing to archive.
-          show(null, "", false);
-          setPane("list");
+          if (pane.holds(ref)) emptyPane(pane);
           void reloadRef.current();
           reloadFolders();
           return false;
         }
-        shownTitle = noteRef.current?.title ?? title;
+        shownTitle = pane.noteRef.current?.title ?? title;
       }
       const nextKey = archived ? neighbourKey(ref) : null;
       // A tick on its card lands before the note leaves the list, not after it.
       await taskQueue.current;
       // What was typed while this waited is saved before the note changes places.
-      if (archived && isOpen(ref) && !(await flush())) return false;
+      if (archived && !(await saveOpen(ref))) return false;
       await setNoteArchived(ref.folder, ref.id, archived);
-      const open = noteRef.current;
-      if (open?.id != null && isOpen(ref)) {
-        const next = { ...open, archived };
-        noteRef.current = next;
-        setNote(next);
-        // Closed only now that it is archived, and only if it is still the open note and what
-        // was typed meanwhile is saved too.
-        if (archived && (await flush()) && isOpen(ref)) {
-          show(null, "", false);
-          setPane("list");
-        }
+      const shows = paneOf(ref);
+      if (shows !== null) {
+        shows.patch({ archived });
+        // Closed only now that it is archived, and only if it is still open and what was typed
+        // meanwhile is saved too.
+        if (archived && (await shows.settle()) && shows.holds(ref)) emptyPane(shows);
       }
       await reloadRef.current();
       reloadFolders();
@@ -3737,11 +3470,18 @@ export function useNotesArea(app: AppSettings) {
                 label: t("notes.undo"),
                 run: () => {
                   setNotices((slots) => clearNotice(slots, "info", notice));
-                  void changeArchive(ref, shownTitle, !archived, false).then(() => {
-                    requestAnimationFrame(() => {
-                      focusRow(noteKey(ref));
-                    });
-                  });
+                  void changeArchive(ref, shownTitle, !archived, false)
+                    .then(async (done) => {
+                      if (done && held !== null) {
+                        await setNoteSnooze(ref.folder, ref.id, held);
+                        await reloadRef.current();
+                        setOutsideChanges((n) => n + 1);
+                      }
+                      requestAnimationFrame(() => {
+                        focusRow(noteKey(ref));
+                      });
+                    })
+                    .catch(fail);
                 },
               },
             }
@@ -3791,6 +3531,55 @@ export function useNotesArea(app: AppSettings) {
           },
         ];
 
+  /** "Use as inbox note" (ADR 0068): one private note that the clipboard is appended to. */
+  const inboxItem = (row: Row | undefined): MenuItem[] =>
+    row === undefined || !writable || row.archived
+      ? []
+      : [
+          {
+            type: "action",
+            key: "inbox",
+            label: t(row.inbox === true ? "inbox.stop" : "inbox.use"),
+            icon: <InboxIcon size={14} />,
+            run: () => {
+              void setNoteInbox(row.folder, row.id, row.inbox !== true)
+                .catch(fail)
+                .finally(() => void reloadRef.current());
+            },
+          },
+        ];
+
+  /** "Show again later" (ADR 0074). */
+  const snooze = useSnooze({
+    t,
+    language,
+    today,
+    writable,
+    open: note?.id == null ? null : { folder: note.folder, id: note.id },
+    snoozeOf,
+    changed: (ref, snooze) => {
+      paneOf(ref)?.patch({ snooze });
+    },
+    release: async (ref) => {
+      const released = await releaseOpen([ref], "archive");
+      return { ok: released.ok, gone: released.gone.length > 0 };
+    },
+    close: (ref) => closeOpen([ref]),
+    reload: async () => {
+      await reloadRef.current();
+      setOutsideChanges((n) => n + 1);
+    },
+    inform,
+    dismiss: (notice) => {
+      setNotices((slots) => clearNotice(slots, "info", notice));
+    },
+    fail,
+    focusRow: (key) => {
+      focusRow(key);
+    },
+    neighbourKey: (ref) => neighbourKey(ref),
+  });
+
   /** "Save as template": the note as it is saved, under its title (ADR 0015). */
   const saveAsTemplate = (ref: NoteRef) => {
     withSaved(ref, async (folder, id) => {
@@ -3827,7 +3616,7 @@ export function useNotesArea(app: AppSettings) {
             label: t("hangar.send"),
             icon: <SendIcon size={14} />,
             run: () => {
-              void (isOpen(ref) ? flush() : taskQueue.current.then(() => true))
+              void (isOpen(ref) ? saveOpen(ref) : taskQueue.current.then(() => true))
                 .then((saved) => {
                   if (saved) setHangarTarget({ ...ref, folderKey });
                 })
@@ -3979,7 +3768,7 @@ export function useNotesArea(app: AppSettings) {
             icon: <LockIcon size={14} />,
             run: () => {
               void (async () => {
-                if (isOpen(ref) && !(await flush())) return;
+                if (!(await saveOpen(ref))) return;
                 const { text } = await readNote(ref.folder, ref.id);
                 const reminders = hasReminders(text);
                 openPlace("locked", () => {
@@ -4033,23 +3822,7 @@ export function useNotesArea(app: AppSettings) {
             key: "untickAll",
             label: t("tasks.untickAll"),
             run: () => {
-              const open = editor.current;
-              if (open === null || open.untickAll() === 0) return;
-              const after = textRef.current;
-              computeStats(after, noteRef.current);
-              setPreviewTick((tick) => tick + 1);
-              const notice: Notice = {
-                message: t("tasks.unticked"),
-                action: {
-                  label: t("notes.undo"),
-                  run: () => {
-                    setNotices((slots) => clearNotice(slots, "info", notice));
-                    // Only the untick itself: anything typed since stays as it is.
-                    if (editor.current === open && textRef.current === after) open.edit("undo");
-                  },
-                },
-              };
-              inform(notice);
+              here.untickAll();
             },
           },
         ]
@@ -4059,10 +3832,29 @@ export function useNotesArea(app: AppSettings) {
     note?.id == null
       ? []
       : [
-          ...(withColors
+          // Beside other notes the head may be too narrow for its color, and for the two below.
+          ...(withColors || side.several
             ? [...openColorItems(), { type: "separator" as const, key: "sep-colors" }]
             : []),
           ...(withColors ? categoryItems(openRow()) : []),
+          ...(!withColors && side.several && !note.onDesktop
+            ? [
+                {
+                  type: "action" as const,
+                  key: "desktop",
+                  label: t("notes.toDesktop"),
+                  icon: <DesktopIcon size={14} />,
+                  run: () => void putOnDesktop(toDesktop),
+                },
+                {
+                  type: "action" as const,
+                  key: "preview",
+                  label: t("notes.preview"),
+                  checked: here.previewShown,
+                  run: here.togglePreview,
+                },
+              ]
+            : []),
           {
             type: "action",
             key: "attach",
@@ -4075,6 +3867,13 @@ export function useNotesArea(app: AppSettings) {
             },
           },
           ...pinItem(openRow()),
+          ...symbolItem({ folder: note.folder, id: note.id }, note.symbol),
+          ...inboxItem(openRow()),
+          ...snooze.menuItems(
+            { folder: note.folder, id: note.id },
+            note.title,
+            note.archived ?? false,
+          ),
           ...archiveItem({ folder: note.folder, id: note.id }, note.title, note.archived ?? false),
           ...(writable && !note.onDesktop
             ? [
@@ -4109,6 +3908,30 @@ export function useNotesArea(app: AppSettings) {
             { folder: note.folder, id: note.id },
             note.folderKey ?? keyOfFolder(note.folder),
           ),
+          ...(canEdit && !here.preview
+            ? [
+                {
+                  type: "action" as const,
+                  key: "attachFile",
+                  label: t("files.attach"),
+                  run: () => {
+                    editor.current?.attachFile();
+                  },
+                },
+              ]
+            : []),
+          ...(canEdit && !here.preview
+            ? [
+                {
+                  type: "action" as const,
+                  key: "split",
+                  label: t("restructure.splitItem"),
+                  run: () => {
+                    restructure.split(here.index);
+                  },
+                },
+              ]
+            : []),
           ...templateItem({ folder: note.folder, id: note.id }),
           ...sharedMoveItem({ folder: note.folder, id: note.id }, note.title, note.onDesktop),
           ...lockItem({ folder: note.folder, id: note.id }, note.title),
@@ -4126,6 +3949,7 @@ export function useNotesArea(app: AppSettings) {
     },
     { type: "separator", key: "sep-colors" },
     ...categoryItems(row),
+    ...besideItem(row),
     {
       type: "action",
       key: "desktop",
@@ -4144,6 +3968,9 @@ export function useNotesArea(app: AppSettings) {
       },
     },
     ...pinItem(row),
+    ...symbolItem(row, row.symbol),
+    ...inboxItem(row),
+    ...snooze.menuItems(row, row.title, row.archived),
     ...archiveItem(row, row.title, row.archived),
     ...(writable && !row.onDesktop
       ? [
@@ -4420,13 +4247,20 @@ export function useNotesArea(app: AppSettings) {
 
   /** The paper look's free board while it shows one. */
   const board = useRef<BoardHandle | null>(null);
+  /** Where a row dropped on the notes side by side goes, as the last render has it (ADR 0071). */
+  const stepsRef = useRef(steps);
+  useEffect(() => {
+    stepsRef.current = steps;
+  });
   const registerBoard = useCallback((next: BoardHandle | null) => {
     board.current = next;
   }, []);
 
-  const startRowDrag = (row: Row, event: React.PointerEvent<HTMLElement>) => {
+  const startDrag = (what: Dragged, event: React.PointerEvent<HTMLElement>) => {
+    const { row, pane } = what;
     if (!dragsWith(event.pointerType, event.button) || dragEnd.current !== null) return;
-    if (categories.length === 0 && board.current === null) return;
+    if (categories.length === 0 && board.current === null && !panesDrawn()) return;
+    const aimNow = (at: Point) => aimAt(at, stepsRef.current.shown({ pane, ref: row }));
     const start: Point = { x: event.clientX, y: event.clientY };
     const pointer = event.pointerId;
     let moved = false;
@@ -4436,7 +4270,7 @@ export function useNotesArea(app: AppSettings) {
     let onBoard = false;
     const root = document.documentElement;
     const under = (at: Point) =>
-      typeof document.elementFromPoint === "function"
+      row !== null && typeof document.elementFromPoint === "function"
         ? dropTargetOf(document.elementFromPoint(at.x, at.y))
         : null;
     function swallowClick(click: MouseEvent) {
@@ -4469,8 +4303,9 @@ export function useNotesArea(app: AppSettings) {
         if (!passedThreshold(start, at)) return;
         moved = true;
         // A card's place is Hangar Note's own: it moves also while the notes are read only.
-        held = board.current?.grab(row, start) ?? null;
-        if (held === null && !writableRef.current) {
+        held = row === null ? null : (board.current?.grab(row, start) ?? null);
+        // So does the place of a note among those side by side.
+        if (held === null && !writableRef.current && !panesDrawn()) {
           refusedRef.current();
           end();
           return;
@@ -4481,7 +4316,8 @@ export function useNotesArea(app: AppSettings) {
       const wasOnBoard = onBoard;
       onBoard = held?.move(at) ?? false;
       if (onBoard && wasOnBoard) return;
-      setDrag({ row, at, over: onBoard ? null : under(at), onBoard });
+      const aim = onBoard ? NO_AIM : aimNow(at);
+      setDrag({ what, at, over: onBoard ? null : under(at), onBoard, aim });
     }
     function up(next: PointerEvent) {
       if (next.pointerId !== pointer) return;
@@ -4492,8 +4328,14 @@ export function useNotesArea(app: AppSettings) {
         return;
       }
       const target = dragging ? under(at) : null;
+      const aim = dragging ? aimNow(at) : NO_AIM;
       end();
-      if (target === null) return;
+      if (aim.target !== null) {
+        if (pane !== null) stepsRef.current.movePane(pane, aim.target);
+        else if (row !== null) stepsRef.current.drop(row, aim.target);
+        return;
+      }
+      if (target === null || row === null) return;
       if (writableRef.current) dropRef.current(row, target);
       else refusedRef.current();
     }
@@ -4511,10 +4353,18 @@ export function useNotesArea(app: AppSettings) {
     dragEnd.current = end;
   };
 
-  /** What a row or a card passes on, so it can be dragged onto a category. */
+  /** What a row or a card passes on, so it can be dragged onto a category or a pane. */
   const rowDragProps = (row: Row) => ({
     onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
-      startRowDrag(row, event);
+      startDrag({ title: row.title, color: row.color, row, pane: null }, event);
+    },
+  });
+  /** What a pane's head passes on, so its note can be dragged to another place. */
+  const paneDragProps = (pane: NotePane) => ({
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      const { note, shownTitle: title } = pane;
+      if (note === null) return;
+      startDrag({ title, color: note.color, row: rowOf(pane) ?? null, pane: pane.index }, event);
     },
   });
 
@@ -4522,7 +4372,9 @@ export function useNotesArea(app: AppSettings) {
   const dragGhost: ReactNode =
     drag === null || drag.onBoard ? null : (
       <div
-        className={drag.over === null ? "drag-ghost" : "drag-ghost over"}
+        className={
+          drag.over === null && drag.aim.target === null ? "drag-ghost" : "drag-ghost over"
+        }
         aria-hidden="true"
         style={(() => {
           const place = ghostPlace(
@@ -4533,9 +4385,9 @@ export function useNotesArea(app: AppSettings) {
           return { left: `${String(place.x)}px`, top: `${String(place.y)}px` };
         })()}
       >
-        <span className="drag-ghost-dot" style={swatchVariables(drag.row.color, theme)} />
-        <span className="drag-ghost-title">{drag.row.title}</span>
-        {selection.covers(drag.row) && (
+        <span className="drag-ghost-dot" style={swatchVariables(drag.what.color, theme)} />
+        <span className="drag-ghost-title">{drag.what.title}</span>
+        {drag.what.row !== null && selection.covers(drag.what.row) && (
           <span className="drag-ghost-more">+{selection.count - 1}</span>
         )}
       </div>
@@ -4566,12 +4418,17 @@ export function useNotesArea(app: AppSettings) {
   const leaveFor = (next: Exclude<View, "browse">, from: ReturnFocus, shown?: () => void) => {
     returnFocus.current = from;
     void (async () => {
-      const left = (await leaveShared(true)) && (await leaveByPerson());
-      if (!left) return;
+      const open = panesRef.current.filter((pane) => pane.noteRef.current !== null);
+      const asked = here.generation.current;
+      if (!(await leaveShared(true)) || !(await leaveAll(open, true))) return;
       // Paper opens a note only by choice: on the way back it shows the cards.
-      if (opensOnlyByChoice(lookRef.current) && noteRef.current !== null) {
-        generation.current += 1;
-        show(null, "", false);
+      if (
+        asked === here.generation.current &&
+        opensOnlyByChoice(lookRef.current) &&
+        noteRef.current !== null
+      ) {
+        here.begin(null);
+        here.clear();
         setPane("list");
       }
       setView(next);
@@ -4580,17 +4437,22 @@ export function useNotesArea(app: AppSettings) {
   };
 
   /**
-   * Where the layouts put the search field and the editor's element: a part announces its
-   * element when it appears and takes it back when it goes (`EditorHost`, `SearchField`).
+   * Where the layouts put the search field: it announces its element when it appears and takes it
+   * back when it goes (`SearchField`), as each pane's editor does (`EditorHost`).
    */
   const attachSearch = useCallback((element: HTMLInputElement | null, gone?: HTMLElement) => {
     if (element !== null || searchInput.current === gone) searchInput.current = element;
   }, []);
-  const attachEditorHost = useCallback((element: HTMLDivElement | null, gone?: HTMLElement) => {
-    if (element !== null || editorHost.current === gone) editorHost.current = element;
-  }, []);
   const focusSearch = () => {
-    searchInput.current?.focus();
+    if (!focusMode) {
+      searchInput.current?.focus();
+      return;
+    }
+    // The list's search is back only once the focus mode is over.
+    setFocusMode(false);
+    requestAnimationFrame(() => {
+      searchInput.current?.focus();
+    });
   };
   const focusEditor = () => {
     editor.current?.focus();
@@ -4632,10 +4494,10 @@ export function useNotesArea(app: AppSettings) {
    * An area of the sidebar: its notes in the list, from the trash or the settings too. A search
    * ends (it spans all notes, the area would not show), and a narrow window shows the list.
    */
-  const goTo = (next: NotesScope, before?: () => void) => {
+  const goTo = (next: NotesScope, before?: () => void, search = "") => {
     const go = () => {
       before?.();
-      goToNowRef.current(next);
+      goToNowRef.current(next, search);
     };
     // A shared note's page saves first and stays, with its level and project, while it cannot.
     if (viewRef.current === "shared") {
@@ -4646,23 +4508,70 @@ export function useNotesArea(app: AppSettings) {
     }
     go();
   };
-  const goToNow = (next: NotesScope) => {
+  const goToNow = (next: NotesScope, search: string) => {
     // Paper opens a note only by choice: another area shows its cards, the open note is saved and
     // closed first, and stays open if it cannot be saved.
     if (opensOnlyByChoice(lookRef.current) && noteRef.current !== null) {
       void closeForList(true).then((closed) => {
-        if (closed && noteRef.current === null) goToRef.current(next);
+        if (closed && noteRef.current === null) goToRef.current(next, undefined, search);
       });
       return;
     }
+    // The person asked for this list: the focus mode would hide it (ADR 0063).
+    setFocusMode(false);
     setScope(next);
-    setQuery("");
+    setQuery(search);
     setPane("list");
     if (view !== "browse") {
       setView("browse");
       void reloadRef.current();
     }
   };
+  /** A saved search in the list, from any place (ADR 0061); the team level has no list. */
+  const openSavedSearch = (search: SavedSearch) => {
+    // A saved search is its text alone: a filter left on would hide some of what it finds.
+    clearFilters();
+    goTo(shownScope.kind === "team" ? { kind: "all" } : shownScope, undefined, search.query);
+  };
+  /** A saved search's menu: at the pointer for a right click, else below its entry. */
+  const openSearchMenu = (id: string, anchor: HTMLElement, at?: { x: number; y: number }) => {
+    if (!savedSearches.writable()) return;
+    setMenu({ kind: "navSearch", anchor, id, ...(at === undefined ? {} : { at }) });
+  };
+  const searchMenu = (id: string): MenuItem[] => [
+    {
+      type: "action",
+      key: "rename",
+      label: t("notes.rename"),
+      shortcut: "F2",
+      run: () => {
+        savedSearches.startRename(id);
+      },
+    },
+    { type: "separator", key: "sep-delete" },
+    {
+      type: "action",
+      key: "delete",
+      label: t("savedSearch.delete"),
+      danger: true,
+      run: () => {
+        savedSearches.remove(id);
+      },
+    },
+  ];
+  /** The list's two orders; the chosen one is checked. */
+  const sortMenu = (): MenuItem[] =>
+    (["changed", "title"] as const).map((sort) => ({
+      type: "action",
+      key: sort,
+      label: t(sort === "changed" ? "list.sortChanged" : "list.sortTitle"),
+      radio: true,
+      checked: listSort === sort,
+      run: () => {
+        chooseSort(sort);
+      },
+    }));
+
   /** A level tab: its notes in the list. */
   const chooseLevel = (next: Level) => {
     goTo(scopeOfLevel(next));
@@ -4730,10 +4639,10 @@ export function useNotesArea(app: AppSettings) {
   const projectKey = sharedFolderKey(project, status, folders);
   /** Closes the private note where this window shows it, so that another way can take it. */
   const releasePrivate = async (ref: NoteRef): Promise<boolean> => {
-    if (!isOpen(ref)) return true;
-    if (!(await flush())) return false;
-    show(null, "", false);
-    setPane("list");
+    const pane = paneOf(ref);
+    if (pane === null) return true;
+    if (!(await saveOpen(ref))) return false;
+    if (pane.holds(ref)) emptyPane(pane);
     return true;
   };
   const shared = useSharedNotes({
@@ -4788,6 +4697,8 @@ export function useNotesArea(app: AppSettings) {
     onPlainChanged: () => {
       void reloadRef.current();
       reloadFolders();
+      // A note locked just now: an answer quoting it leaves the screen before it is shown again.
+      setOutsideChanges((n) => n + 1);
     },
     releasePlain: (folder, id) => releasePrivate({ folder, id }),
   });
@@ -4905,8 +4816,9 @@ export function useNotesArea(app: AppSettings) {
    * it is saved. Nothing is saved for it, and the notes area stays where it is.
    */
   const printNote = (ref: NoteRef) => {
-    const open = noteRef.current;
-    const here = open !== null && isOpen(ref) && !open.onDesktop;
+    const pane = paneOf(ref);
+    const open = pane?.noteRef.current ?? null;
+    const shown = open !== null && !open.onDesktop;
     const words: PrintWords = {
       hiddenChar: (code) => t("code.hiddenChar", { code }),
       due: editorDue(t).format,
@@ -4914,13 +4826,17 @@ export function useNotesArea(app: AppSettings) {
       untitled: t("notes.untitled"),
     };
     void (async () => {
-      const printed: PrintableNote = here
-        ? { title: open.title, text: textRef.current }
+      const printed: PrintableNote = shown
+        ? { title: open.title, text: pane?.textRef.current ?? "" }
         : await readNote(ref.folder, ref.id);
       const sheet = await import("./printNote");
       sheet.printNote(window, { title: printed.title, text: printed.text }, words, {
-        source: imagesOf(here ? open.folder : ref.folder),
+        source: imagesOf(shown ? open.folder : ref.folder),
         words: imageWords,
+        files: {
+          source: filesOf(shown ? open.folder : ref.folder),
+          words: fileWords(t, language),
+        },
       });
     })().catch(fail);
   };
@@ -4940,13 +4856,15 @@ export function useNotesArea(app: AppSettings) {
   ): Promise<RestoreResult> => {
     try {
       // Text typed here goes first, so the backend keeps it as a version; refused, it stays.
-      if (isOpen(ref) && !(await flush())) {
-        textStays();
+      const pane = paneOf(ref);
+      if (pane !== null && !(await pane.flush())) {
+        pane.textStays();
         return "failed";
       }
       const fresh = await restoreVersion(ref.folder, ref.id, row.id, expected);
-      if (isOpen(ref)) {
-        showNote(fresh, true);
+      if (pane?.holds(ref) === true) {
+        pane.showNote(fresh, true);
+        focusPane(pane.index);
         setPane("note");
         setView("browse");
       } else {
@@ -5064,37 +4982,45 @@ export function useNotesArea(app: AppSettings) {
       .catch(fail);
   };
 
+  const chooseDensity = (next: Density) => {
+    if (!settings) return;
+    setSettings(settingsWith(settings, app.look, { density: next }))
+      .then(app.applySaved)
+      .catch(fail);
+  };
+
   /** Undo, redo or select all in the open note, from the app menu. */
+  const formatOpen = (format: TextCommand) => {
+    if (!canEdit) return;
+    editor.current?.focus();
+    editor.current?.format(format);
+  };
+  /**
+   * Whether Ctrl+K typed at `target` belongs to a text there and not to the command search
+   * (ADR 0059): words selected in the open note become a link. Shared and locked notes have no
+   * links to other notes, so on their pages the key is the search's.
+   */
+  const takesLinkKey = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Node) || editorHost.current?.contains(target) !== true) return false;
+    return editor.current?.linksSelection() === true;
+  };
+
   const canEdit = writable && note !== null && !note.onDesktop && view === "browse";
   const editNote = (command: EditCommand) => {
     if (canEdit) editor.current?.edit(command);
   };
 
-  /**
-   * Searches in the open note, from its menu, the app menu and Ctrl+F. The preview has no text to
-   * mark, so the editor comes back first.
-   */
-  const searchHere = (action: FindAction) => {
-    if (!preview) {
-      editor.current?.find(action);
-      return;
-    }
-    const open = noteRef.current;
-    togglePreview();
-    // Once the editor shows again: a hidden field takes no focus.
-    window.requestAnimationFrame(() => {
-      if (noteRef.current === open) editor.current?.find(action);
-    });
-  };
   const searchable = note !== null && !note.onDesktop && view === "browse";
   useEffect(() => {
-    findOpenRef.current = searchable ? searchHere : null;
+    findOpenRef.current = searchable ? here.searchHere : null;
   });
   /** The app menu's search: in the note open here, or in the one a page of its own shows. */
   const findOpen = (action: FindAction) => {
-    if (searchable) searchHere(action);
+    if (searchable) here.searchHere(action);
     else pageFind?.run(action);
   };
+  /** The headings of the note in sight and folding its sections. */
+  const sections: NoteSections | null = !searchable ? (pageFind?.sections ?? null) : here.sections;
   const canFind = searchable || pageFind !== null;
   const canReplace = searchable ? canEdit : pageFind?.writable === true;
 
@@ -5164,6 +5090,22 @@ export function useNotesArea(app: AppSettings) {
         // On one of several selected notes the menu acts on all of them (ADR 0033).
         return selection.covers(shown) ? selection.menu(swatchGroup) : rowMenu(shown);
       }
+      case "symbol":
+        return [
+          {
+            type: "custom",
+            key: "symbols",
+            content: (
+              <SymbolPicker
+                chosen={open.chosen}
+                onPick={(symbol) => {
+                  closeMenu("done");
+                  pickSymbol(open.ref, symbol);
+                }}
+              />
+            ),
+          },
+        ];
       case "selectionColor":
         return selection.colorItems(swatchGroup);
       case "selectionCategories":
@@ -5172,6 +5114,10 @@ export function useNotesArea(app: AppSettings) {
         return colorMenu(open.color);
       case "navCategory":
         return categoryMenu(open.id);
+      case "navSearch":
+        return searchMenu(open.id);
+      case "sort":
+        return sortMenu();
       case "sharedColor":
         return [
           {
@@ -5201,12 +5147,18 @@ export function useNotesArea(app: AppSettings) {
         return t("notes.color");
       case "selectionCategories":
         return t("categories.heading");
+      case "symbol":
+        return t("symbol.menu");
       case "row":
         return selection.covers(open.row)
           ? t("selection.bar")
           : t("notes.actionsFor", { title: open.row.title });
       case "navColor":
         return colorName(open.color, colorNames, t);
+      case "navSearch":
+        return savedSearches.list.find((each) => each.id === open.id)?.name ?? "";
+      case "sort":
+        return t("list.sort");
       case "navCategory":
         return categories.find((each) => each.id === open.id)?.name ?? t("categories.heading");
     }
@@ -5261,31 +5213,12 @@ export function useNotesArea(app: AppSettings) {
 
   /** Whether a note waits in Hangar as a card. */
   const rowWaiting = (row: Row): boolean => isWaiting(hangarNotes.waiting, row.folderKey, row.id);
-  /** The open note's scope key, `null` before the folders are known. */
-  const openScopeKey =
-    note === null
-      ? null
-      : (note.folderKey ??
-        (note.folder.path === null
-          ? "general"
-          : (folders.find((info) => info.path === note.folder.path)?.folderKey ?? null)));
-  const openWaiting = note?.id != null && isWaiting(hangarNotes.waiting, openScopeKey, note.id);
   /** Whether a note's sticky note is hidden now because another project is active (ADR 0028). */
   const rowHidden = (row: Row): boolean =>
     row.onDesktop && isHiddenSticky(hiddenStickies, row.folderKey, row.id);
-  const openHidden =
-    note?.onDesktop === true && isHiddenSticky(hiddenStickies, openScopeKey, note.id);
-  /** The program that hides a row's or the open note's sticky note (ADR 0052), if one does. */
+  /** The program that hides a row's sticky note (ADR 0052), if one does. */
   const rowHiddenBy = (row: Row): string | null =>
     hiddenSticky(hiddenStickies, row.folderKey, row.id)?.program ?? null;
-  const openHiddenBy = openHidden
-    ? (hiddenSticky(hiddenStickies, openScopeKey, note.id)?.program ?? null)
-    : null;
-  const showAlways = () => {
-    if (note?.id == null) return;
-    void showNoteAlways(note.folder, note.id).catch(fail);
-  };
-
   const popup: ReactNode =
     menu !== null ? (
       <PopupMenu
@@ -5298,6 +5231,7 @@ export function useNotesArea(app: AppSettings) {
           menu.kind === "project" ||
           menu.kind === "navColor" ||
           menu.kind === "navCategory" ||
+          menu.kind === "navSearch" ||
           menu.kind === "sharedColor"
             ? "start"
             : "end"
@@ -5306,6 +5240,7 @@ export function useNotesArea(app: AppSettings) {
           menu.kind === "row" ||
           menu.kind === "navColor" ||
           menu.kind === "navCategory" ||
+          menu.kind === "navSearch" ||
           menu.kind === "sharedColor"
             ? menu.at
             : undefined
@@ -5329,6 +5264,7 @@ export function useNotesArea(app: AppSettings) {
   const noticeSlot: ReactNode = (
     <NoticeSlot
       shown={slotNotice}
+      busy={copying > 0 ? t("files.copying") : null}
       onDismiss={(kind, notice) => {
         setNotices((slots) => clearNotice(slots, kind, notice));
       }}
@@ -5336,37 +5272,47 @@ export function useNotesArea(app: AppSettings) {
     />
   );
 
-  /** The open note while it is edited here (not on the desktop): its save state and preview. */
-  const openText = note !== null && !note.onDesktop ? note : null;
-
-  // The chat at the foot of the note (ADR 0050); the preview has no editor to write into.
-  const [chatOpen, setChatOpen] = useState(false);
-  const chatOffered = hangar.installed && writable && openText !== null && openText.id !== null;
-  const setChat = (open: boolean) => {
-    if (open && preview) togglePreview();
-    setChatOpen(open);
-  };
-  const chat = {
-    offered: chatOffered,
-    open: chatOpen,
-    // The preview has no editor to write into: the chat waits out of sight.
-    hidden: preview,
-    setOpen: setChat,
-    toggle: () => {
-      setChat(!(chatOpen && !preview));
-    },
-    host: {
-      editor: () => editor.current,
-      flush,
-      note: () => {
-        const open = noteRef.current;
-        return open?.id == null ? null : { folder: open.folder, id: open.id };
-      },
-    },
-  };
+  /** What the parts of an open note show and do, for the note of any pane (ADR 0071). */
+  const paneFields = usePaneFields({
+    t,
+    writable,
+    chatInstalled: hangar.installed,
+    focused: here.index,
+    waiting: hangarNotes.waiting,
+    hiddenStickies,
+    keyOfFolder,
+    imagesOf,
+    filesOf,
+    projectLabel,
+    inform,
+    report,
+    fail,
+    putOnDesktop,
+    backFromDesktop,
+    pickColor,
+    pickSymbol,
+  });
 
   return {
-    chat,
+    ...paneFields(here),
+    // The notes side by side (ADR 0071)
+    paneFields,
+    side: steps,
+    /** Every scope with notes, for the clean-up page. */
+    allFolders: scopeFolders({ kind: "all" }, project, withArchived(folders)),
+    snooze,
+    allAway,
+    /** For the clean-up page (ADR 0073): saves and closes the open note if it is among them. */
+    releaseNotes: async (refs: readonly NoteRef[], mode: "archive" | "delete") => {
+      const released = await releaseOpen(refs, mode);
+      if (released.ok && mode === "archive") await closeOpen(refs);
+      return released.ok;
+    },
+    notesLeftOrCameBack: () => {
+      reloadFolders();
+      setOutsideChanges((n) => n + 1);
+      void reloadRef.current();
+    },
     locked,
     folderOfScope,
     newNoteColor,
@@ -5379,9 +5325,15 @@ export function useNotesArea(app: AppSettings) {
     writable,
     view,
     pane,
+    /** A note is in use: in a narrow window it shows instead of the list. */
+    showNoteWhenNarrow: () => {
+      setPane("note");
+    },
     list,
     listFailed,
     emptyMode,
+    introShown: introShows,
+    skipIntro,
     readOnlyReason,
     popup,
     colorPicker:
@@ -5403,16 +5355,16 @@ export function useNotesArea(app: AppSettings) {
     hangarDialog,
     // "Import notes" (ADR 0029)
     openImport,
+    takeScreenClip: () => {
+      void takeScreenClip().catch(fail);
+    },
     openImportSticky,
     importDialog,
+    mergeDialog: restructure.dialog,
     rowWaiting,
-    openWaiting,
     // Sticky notes hidden by their project (ADR 0028)
     rowHidden,
-    openHidden,
     rowHiddenBy,
-    openHiddenBy,
-    showAlways,
     // Levels, scopes and colors
     level,
     levelTabs,
@@ -5437,7 +5389,11 @@ export function useNotesArea(app: AppSettings) {
     changeArchive,
     showProject,
     listLines,
+    listPictures,
+    toggleListPictures,
     noteTint,
+    density,
+    chooseDensity,
     lineNumbers,
     toggleLineNumbers,
     projectLabel,
@@ -5460,7 +5416,13 @@ export function useNotesArea(app: AppSettings) {
     addCategory,
     renameCategory,
     openCategoryMenu,
+    // Sorting and saved searches (ADR 0061)
+    listSort,
+    savedSearches,
+    openSavedSearch,
+    openSearchMenu,
     rowDragProps,
+    paneDragProps,
     registerBoard,
     cards,
     cardMode,
@@ -5487,6 +5449,9 @@ export function useNotesArea(app: AppSettings) {
     exportOpen,
     printOpen,
     findOpen,
+    sections,
+    focusMode,
+    setFocusMode,
     canFind,
     canReplace,
     setPageFind,
@@ -5523,30 +5488,18 @@ export function useNotesArea(app: AppSettings) {
     // The selection of notes (ADR 0033)
     selection,
     onRowClick,
-    // The open note
-    note,
-    stats,
-    shownTitle,
-    titleShown,
-    renaming,
-    setRenaming,
-    commitRename,
-    preview,
-    previewHtml,
-    /** The open note's images and their words, for the preview's image slots (ADR 0038). */
-    previewImages: note === null ? null : imagesOf(note.folder),
+    // The open note: `paneFields` above
     imageWords,
-    onPreviewClick,
-    onPreviewKeyDown,
-    togglePreview,
-    attachEditorHost,
+    refuseFile,
+    fileWords: cardWords,
+    fail,
     focusEditor,
-    cursor,
-    held,
-    copyOpenText,
-    unsaved,
-    dirty,
-    openText,
+    restoreFocus,
+    takesLinkKey,
+    formatOpen,
+    /** The open note's own menu and the templates, for the command search (ADR 0059). */
+    noteCommands: () => noteMenu(true),
+    newFromItems,
     progressText,
     quickKeys,
     /** The combination for a new sticky note anywhere, `undefined` with a backend that has none. */
@@ -5558,9 +5511,14 @@ export function useNotesArea(app: AppSettings) {
     quickSearchShortcutState: settings?.quickSearchShortcutState,
     clipboardNoteShortcut: settings?.clipboardNoteShortcut,
     clipboardNoteShortcutState: settings?.clipboardNoteShortcutState,
+    screenClipShortcut: settings?.screenClipShortcut,
+    screenClipShortcutState: settings?.screenClipShortcutState,
+    inboxShortcut: settings?.inboxShortcut,
+    inboxShortcutState: settings?.inboxShortcutState,
     // Actions
     openNote,
     newNote,
+    newStickyNote,
     // Pins, the note of the day and templates (ADR 0015)
     templates,
     newNoteFrom,
@@ -5575,18 +5533,12 @@ export function useNotesArea(app: AppSettings) {
     saveAsTemplate,
     // Links and open tasks (ADR 0016), links to the open note (ADR 0024)
     outsideChanges,
-    // A note from another project or level names it, so two notes of one title stay apart.
-    backlinks: backlinkPlaces(
-      shownBacklinks,
-      {
-        key: openScopeKey,
-        path: note?.folder.path ?? null,
-      },
-      (path) => projectLabel({ path }),
-    ),
     openBacklink,
     openNoteAt,
+    saveAnswer,
+    openSource,
     tickTask,
+    moveTaskDue,
     // Shared project notes (ADR 0021)
     shared,
     sharedDialog: shared.dialog,
@@ -5604,10 +5556,6 @@ export function useNotesArea(app: AppSettings) {
     restoreVersionOf,
     takeOffDesktop,
     backToList,
-    putOnDesktop,
-    bringToFront,
-    backFromDesktop,
-    pickOpenColor,
     restore,
     // Menus and views
     menu,

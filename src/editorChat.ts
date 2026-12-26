@@ -15,6 +15,8 @@ import {
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 
 import { diffLines } from "./chatDiff";
+import { drawnRow, inFirstCell, tableRows } from "./editorTables";
+import { isRow, type Align } from "./tables";
 import { visible } from "./hiddenChars";
 
 export interface ChatPreview {
@@ -56,6 +58,45 @@ class RemovedLabel extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     return spoken(view.dom.ownerDocument, this.label);
+  }
+}
+
+function writingCaret(doc: Document): HTMLElement {
+  const caret = doc.createElement("span");
+  caret.className = "cm-ai-caret";
+  caret.setAttribute("aria-hidden", "true");
+  return caret;
+}
+
+/** A new row inside a table, in the table's own columns. */
+class AddedRow extends WidgetType {
+  constructor(
+    readonly line: string,
+    readonly aligns: readonly Align[],
+    readonly head: boolean,
+    readonly writing: boolean,
+    readonly label: string,
+  ) {
+    super();
+  }
+
+  override eq(other: AddedRow): boolean {
+    return (
+      other.line === this.line &&
+      other.head === this.head &&
+      other.writing === this.writing &&
+      other.label === this.label &&
+      other.aligns.join() === this.aligns.join()
+    );
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const doc = view.dom.ownerDocument;
+    const row = drawnRow(doc, visible(this.line), this.aligns);
+    if (this.head) row.classList.add("cm-table-head");
+    if (this.label !== "") row.firstElementChild?.prepend(spoken(doc, this.label));
+    if (this.writing) row.lastElementChild?.append(writingCaret(doc));
+    return row;
   }
 }
 
@@ -101,12 +142,7 @@ class AddedLines extends WidgetType {
         row.textContent = line === "" ? " " : line;
       }
       if (this.label !== "") row.prepend(spoken(doc, this.label));
-      if (this.writing && at === this.lines.length - 1) {
-        const caret = doc.createElement("span");
-        caret.className = "cm-ai-caret";
-        caret.setAttribute("aria-hidden", "true");
-        row.append(caret);
-      }
+      if (this.writing && at === this.lines.length - 1) row.append(writingCaret(doc));
       block.append(row);
     });
     return block;
@@ -115,28 +151,61 @@ class AddedLines extends WidgetType {
 
 const removedLine = Decoration.line({ class: "cm-ai-removed" });
 
-function decorations(doc: Text, preview: ChatPreview | null): DecorationSet {
+function decorations(state: EditorState, preview: ChatPreview | null): DecorationSet {
   if (preview === null) return Decoration.none;
+  const { doc } = state;
   const ranges: Range<Decoration>[] = [];
   const hunks = diffLines(preview.base, preview.next, preview.done);
   hunks.forEach((hunk, index) => {
     for (let line = hunk.from; line < hunk.to && line < doc.lines; line += 1) {
-      const { from } = doc.line(line + 1);
+      const { from, text } = doc.line(line + 1);
       ranges.push(removedLine.range(from));
       if (preview.labels !== undefined) {
         const widget = new RemovedLabel(preview.labels.removed);
-        ranges.push(Decoration.widget({ widget, side: -1 }).range(from));
+        ranges.push(Decoration.widget({ widget, side: -1 }).range(from + inFirstCell(text)));
       }
     }
     if (hunk.add.length === 0) return;
     const writing = !preview.done && index === hunks.length - 1;
-    const widget = new AddedLines(hunk.add, writing, preview.labels?.added ?? "");
+    const label = preview.labels?.added ?? "";
     // Below the lines that go; above the line it comes before when none go.
     const after = hunk.to > hunk.from || hunk.from >= doc.lines;
-    const at = after
+    let at = after
       ? doc.line(Math.min(Math.max(hunk.to, 1), doc.lines)).to
       : doc.line(hunk.from + 1).from;
-    ranges.push(Decoration.widget({ widget, block: true, side: after ? 1 : -1 }).range(at));
+    let side = after ? 1 : -1;
+    // Rows that join a table stand behind the row before them: inside the table's own box.
+    let table = hunk.add.some(isRow) ? tableRows(state, at) : null;
+    if (!after && hunk.from > 0 && hunk.add.some(isRow)) {
+      const above = doc.line(hunk.from).to;
+      const joined = tableRows(state, above);
+      if (joined !== null) [table, at, side] = [joined, above, 1];
+    }
+    // Lines that come before a header stay outside.
+    if (!after && table !== null && at <= table.from) table = null;
+    const block = (lines: readonly string[], last: boolean) => {
+      const widget = new AddedLines(lines, writing && last, label);
+      ranges.push(Decoration.widget({ widget, block: true, side }).range(at));
+    };
+    if (table === null) {
+      block(hunk.add, true);
+      return;
+    }
+    const header = doc.lineAt(table.from).number - 1;
+    let text: string[] = [];
+    for (const [number, line] of hunk.add.entries()) {
+      const last = number === hunk.add.length - 1;
+      if (!isRow(line)) {
+        text.push(line);
+        if (last) block(text, true);
+        continue;
+      }
+      if (text.length > 0) block(text, false);
+      text = [];
+      const head = number === 0 && hunk.from === header;
+      const widget = new AddedRow(line, table.aligns, head, writing && last, label);
+      ranges.push(Decoration.widget({ widget, block: true, side }).range(at));
+    }
   });
   return Decoration.set(ranges, true);
 }
@@ -217,7 +286,7 @@ export const chatPreview = StateField.define<ChatPreview | null>({
     return tr.docChanged ? null : value;
   },
   provide: (field) => [
-    EditorView.decorations.compute([field], (state) => decorations(state.doc, state.field(field))),
+    EditorView.decorations.compute([field], (state) => decorations(state, state.field(field))),
     // Before the window's own lock, whatever it says: no typing while a proposal is open.
     Prec.highest(
       EditorState.readOnly.computeN([field], (state) => (state.field(field) ? [true] : [])),

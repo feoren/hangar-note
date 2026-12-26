@@ -44,6 +44,21 @@ describe("dictionaries", () => {
     }
   });
 
+  it("name every key once, because JSON silently keeps only the last one", () => {
+    for (const language of LANGUAGES) {
+      const file = readFileSync(
+        join(import.meta.dirname, "..", "i18n", `${language}.json`),
+        "utf8",
+      );
+      const keys = [...file.matchAll(/^ {2}"([^"]+)":/gm)].map((match) => match[1]);
+      expect(keys.length, language).toBeGreaterThan(1000);
+      expect(
+        keys.filter((key, at) => keys.indexOf(key) !== at),
+        language,
+      ).toEqual([]);
+    }
+  });
+
   it("have no empty text and the same placeholders as German", () => {
     for (const language of LANGUAGES) {
       const dictionary = new Map(Object.entries(DICTIONARIES[language]));

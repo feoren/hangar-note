@@ -105,6 +105,16 @@ describe("weeks", () => {
     expect(weekStartOf("fr")).toBe(1);
     expect(weekStartOf("en")).toBe(0);
     expect(weekStartOf("ja")).toBe(0);
+    expect(weekStartOf("zh")).toBe(1);
+  });
+
+  it("matches what Intl knows about each language's main region", () => {
+    for (const language of LANGUAGES) {
+      const locale = new Intl.Locale(language).maximize();
+      const info: unknown = Reflect.get(locale, "weekInfo") ?? callWeekInfo(locale);
+      if (typeof info !== "object" || info === null || !("firstDay" in info)) continue;
+      expect(weekStartOf(language), language).toBe(info.firstDay === 7 ? 0 : 1);
+    }
     for (const language of LANGUAGES) expect([0, 1]).toContain(weekStartOf(language));
   });
 
@@ -197,3 +207,8 @@ describe("formatting", () => {
     expect(dueLabel("2026-12-24", "2026-12-20", "en", text)).not.toMatch(/overdue/);
   });
 });
+
+function callWeekInfo(locale: Intl.Locale): unknown {
+  const read: unknown = Reflect.get(locale, "getWeekInfo");
+  return typeof read === "function" ? Reflect.apply(read, locale, []) : undefined;
+}

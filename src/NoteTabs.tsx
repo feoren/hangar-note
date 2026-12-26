@@ -19,6 +19,7 @@ import { useT } from "./i18n";
 import { CloseIcon } from "./icons";
 import { matchMoveTabShortcut } from "./shortcuts";
 import { clampShift, DRAG_START_PX, dropIndex, makeRoom, type TabBox } from "./tabDrag";
+import { SymbolMark } from "./symbolIcons";
 
 /** The text of the shown note, which each window has one of. */
 export const PANEL_ID = "note-panel";
@@ -227,7 +228,10 @@ export function NoteTabs({ tabs, theme, onSwitch, onClose, onMove, newButton }: 
                   onSwitch(row.tab);
                 }}
               >
-                <span className="note-tab-title">{title}</span>
+                <span className="note-tab-title">
+                  <SymbolMark symbol={row.symbol} size={12} />
+                  {title}
+                </span>
               </button>
               <button
                 type="button"

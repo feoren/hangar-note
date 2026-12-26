@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NextView, StartView } from "./chatApi";
 import type { ChatEditor } from "./chatController";
+import { ENDED_BEFORE } from "./compositionTesting";
 import { createTranslator, I18nContext } from "./i18n";
 import { NoteChat } from "./NoteChat";
 
@@ -146,7 +147,7 @@ const button = (name: string) =>
   Array.from(container.querySelectorAll("button")).find((each) => each.textContent === name);
 const status = () => container.querySelector('[role="status"]')?.textContent ?? "";
 
-async function ask(question: string) {
+async function ask(question: string, init: KeyboardEventInit = {}) {
   const field = input();
   if (field === null) throw new Error("no input");
   await act(async () => {
@@ -156,7 +157,7 @@ async function ask(question: string) {
     await Promise.resolve();
   });
   await act(async () => {
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...init }));
     await Promise.resolve();
   });
   await settle();
@@ -276,6 +277,19 @@ describe("the chat panel", () => {
     dialog.setAttribute("aria-modal", "true");
     await shortcut();
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves the keys of a composition to the input method", async () => {
+    await render(true);
+    // WebKit tells the end of the composition before the key that ended it.
+    for (const init of [{ isComposing: true }, ENDED_BEFORE]) {
+      await ask("にほん", init);
+      await key({ key: "Escape", ...init }, input() ?? window);
+    }
+    expect(backend.start).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await key({ key: "Escape" }, input() ?? window);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
   it("asks before a note leaves, with the focus on the question", async () => {
@@ -617,7 +631,7 @@ describe("the chat panel", () => {
     });
     await render(true);
     await ask("Change it");
-    const text = container.querySelector("#chat-consent-text");
+    const text = container.querySelector("[role='alertdialog'] > p");
     expect(text?.querySelector("bdi")?.textContent).toBe("שלום");
     expect(text?.textContent).toContain("go to שלום. Send them? Your consent");
   });

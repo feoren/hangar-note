@@ -1,6 +1,8 @@
 //! Hangar Note: Hangar's notes area as an app of its own, with sticky notes on the desktop
 //! (ADR 0001, ADR 0002 in `docs/wiki/pages/decisions/`).
 
+pub mod ask;
+pub mod attachments;
 pub mod autostart;
 pub mod chat;
 pub mod clip_note;
@@ -12,12 +14,15 @@ pub mod hello;
 pub mod image_gate;
 pub mod image_text;
 pub mod import;
+mod inbox;
 pub mod jumplist;
 pub mod locked;
 pub mod locked_windows;
 pub mod ocr;
 pub mod project_sticky;
 pub mod reminders;
+mod restructure;
+pub mod screen_clip;
 pub mod secret_clipboard;
 pub mod session_lock;
 pub mod settings_view;
@@ -25,7 +30,9 @@ pub mod shared;
 pub mod shared_desk;
 pub mod shortcut;
 pub mod snap;
+mod snippets;
 pub mod sticky_tabs;
+mod tidy;
 pub mod tray;
 pub mod updates;
 pub mod windows;
@@ -402,6 +409,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             );
             let (gate, service) = hangar_note_core::open_notes(&root, &data_dir);
             let writable = gate.current() == access::Access::Writable;
+            app.manage(snippets::Snippets::open(
+                &hangar_note_core::snippets_path(&root, &data_dir),
+                MetaWrites::for_access(writable),
+            ));
             let service = Arc::new(service);
             // What a delete cut off by a crash left in a trash goes, on a thread of its own so
             // that no window waits for it (ADR 0055).
@@ -432,6 +443,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             // Earlier versions (ADR 0019): the person's switch, then the start's clean up on a
             // thread of its own, so a large tree never holds up the first window.
             service.history().set_enabled(stored.keep_versions);
+            service.keep_thumbnails(stored.list_pictures);
+            let swept = Arc::clone(&service);
+            std::thread::spawn(move || swept.sweep_thumbnails());
             // Locked notes (ADR 0053): moves under way go on before anything reads the notes, their
             // earlier versions or their windows.
             let sets = Arc::new(SetStore::open(
@@ -443,6 +457,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 &data_dir.join(STATE_FILE),
                 MetaWrites::for_access(writable),
             ));
+            service.follow_reminders(reminded.clone());
             app.manage(locked_windows::Covers::default());
             app.manage(secret_clipboard::SecretClipboard::default());
             let notes_root = service.store().root().to_path_buf();
@@ -472,6 +487,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(windows::SearchLife::default());
             app.manage(windows::Peeks::default());
             app.manage(hangar_note_core::clip_note::ClipGate::default());
+            app.manage(inbox::InboxGate::default());
             shortcut::apply(app.handle(), GlobalAction::NewNote, stored.new_note_shortcut);
             shortcut::apply(
                 app.handle(),
@@ -483,6 +499,13 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
                 GlobalAction::ClipboardNote,
                 stored.clipboard_note_shortcut,
             );
+            app.manage(screen_clip::Busy::default());
+            shortcut::apply(
+                app.handle(),
+                GlobalAction::ScreenClip,
+                stored.screen_clip_shortcut,
+            );
+            shortcut::apply(app.handle(), GlobalAction::Inbox, stored.inbox_shortcut);
             app.manage(jumplist::JumpList::default());
             app.manage(BoundsSaver::start(service.clone()));
             app.manage(windows::RolledNotes::default());
@@ -505,6 +528,7 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             app.manage(desk_sets::SwitchGate::default());
             app.manage(import::Imports::default());
             app.manage(image_gate::ImageGate::default());
+            app.manage(image_gate::ThumbGate::default());
             app.manage(tray::CurrentLabels::default());
             app.manage(updates::Updates::new(updates::enabled(), updates::manual()));
             app.manage(windows::NewNoteGate::default());
@@ -623,6 +647,14 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::add_note_image,
             commands::read_sticky_image,
             commands::add_sticky_image,
+            attachments::add_note_file,
+            attachments::add_sticky_file,
+            attachments::pick_note_files,
+            attachments::pick_sticky_files,
+            attachments::read_note_file,
+            attachments::read_sticky_file,
+            attachments::open_note_file,
+            attachments::open_sticky_file,
             commands::create_note,
             commands::new_sticky,
             commands::rename_note,
@@ -630,6 +662,9 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::note_flushed,
             commands::list_trash,
             commands::restore_note,
+            restructure::split_note,
+            restructure::merge_notes,
+            restructure::undo_restructure,
             commands::set_note_color,
             commands::set_note_cards,
             commands::change_notes,
@@ -678,13 +713,31 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_tray_labels,
             commands::set_hub_on_top,
             commands::set_sidebar_open,
+            commands::ignore_link_title,
+            commands::reset_ignored_links,
             commands::set_card_mode,
+            commands::set_list_sort,
             commands::set_note_text_size,
             commands::set_sidebar_width,
             commands::set_list_width,
             commands::set_last_project,
             commands::window_ready,
             commands::drive_sync_status,
+            commands::list_saved_searches,
+            commands::create_saved_search,
+            commands::rename_saved_search,
+            commands::delete_saved_search,
+            commands::restore_saved_search,
+            snippets::list_snippets,
+            snippets::create_snippet,
+            snippets::update_snippet,
+            snippets::delete_snippet,
+            snippets::restore_snippet,
+            tidy::set_note_snooze,
+            tidy::see_note_snooze,
+            tidy::cleanup_scan,
+            tidy::cleanup_cancel,
+            tidy::cleanup_delete,
             commands::list_categories,
             commands::create_category,
             commands::update_category,
@@ -693,6 +746,8 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::restore_category,
             commands::set_note_category,
             commands::set_note_pinned,
+            commands::set_note_symbol,
+            commands::read_note_thumbnail,
             commands::list_archive,
             commands::set_note_archived,
             commands::find_today_note,
@@ -715,6 +770,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             commands::set_new_note_shortcut,
             commands::set_quick_search_shortcut,
             commands::set_clipboard_note_shortcut,
+            commands::set_screen_clip_shortcut,
+            commands::take_screen_clip,
+            commands::set_inbox_shortcut,
+            commands::set_note_inbox,
             commands::search_settings,
             commands::quick_search,
             commands::open_search_hit,
@@ -750,6 +809,10 @@ pub fn run(command: CliCommand, capture_text: Option<String>) -> tauri::Result<(
             chat::chat_consent,
             chat::chat_reset_consents,
             chat::chat_start_hangar,
+            ask::ask_prepare,
+            ask::ask_exclude,
+            ask::ask_start,
+            ask::ask_reset,
             shared::shared_status,
             shared::shared_team_overview,
             shared::shared_team_level,

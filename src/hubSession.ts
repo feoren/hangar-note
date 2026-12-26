@@ -1,5 +1,5 @@
 // What the notes area remembers while the app runs: the level, the project chosen by hand, the
-// color and category filters, the notes shown as preview and the open note. A notes area that
+// color and category filters, the notes shown as preview, the open note and the last commands. A notes area that
 // was hidden for a while closes for real to free its memory (windows.rs); the next one reads this
 // back from the backend (`hub_memory`), so it opens as the person left it. The backend keeps the
 // text in memory only and hands it back as it came, so it is checked here like any input.
@@ -9,6 +9,7 @@
 
 import { hubMemory, rememberHub } from "./api";
 import { isNoteColor, type NoteColor } from "./colors";
+import { withRecent } from "./commandSearch";
 import type { NoteRef } from "./notes";
 import type { NotesScope } from "./notesScope";
 
@@ -22,8 +23,12 @@ export interface HubSession {
   categories: ReadonlySet<string>;
   /** Notes shown as preview, by `noteKey`. */
   previews: Set<string>;
+  /** Notes shown as task board (ADR 0077), by `noteKey`; never also in `previews`. */
+  boards: Set<string>;
   /** The note open in the editor, to open again in a new notes area. */
   note: NoteRef | null;
+  /** The commands run last from the command search (ADR 0059), by ID, the latest first. */
+  commands: readonly string[];
 }
 
 /** The longest text kept for a path, an ID or a key; the backend takes at most 16 KiB in all. */
@@ -38,7 +43,9 @@ export function freshSession(): HubSession {
     colors: new Set(),
     categories: new Set(),
     previews: new Set(),
+    boards: new Set(),
     note: null,
+    commands: [],
   };
 }
 
@@ -47,10 +54,12 @@ export const session: HubSession = freshSession();
 
 /** Takes over `next`; the preview set stays the same object, which the notes area holds. */
 function adopt(next: HubSession): void {
-  const previews = session.previews;
+  const { previews, boards } = session;
   previews.clear();
   for (const key of next.previews) previews.add(key);
-  Object.assign(session, { ...next, previews });
+  boards.clear();
+  for (const key of next.boards) boards.add(key);
+  Object.assign(session, { ...next, previews, boards });
 }
 
 /** Forgets what this run remembered, as a new start does. For tests. */
@@ -65,7 +74,9 @@ export function sessionText(value: HubSession): string {
     colors: [...value.colors],
     categories: [...value.categories],
     previews: [...value.previews].slice(-MAX_ITEMS),
+    boards: [...value.boards].slice(-MAX_ITEMS),
     note: value.note,
+    commands: value.commands,
   });
 }
 
@@ -108,7 +119,9 @@ export function parseSession(raw: string | null): HubSession {
     colors: new Set(texts(field(value, "colors")).filter(isNoteColor)),
     categories: new Set(texts(field(value, "categories"))),
     previews: new Set(texts(field(value, "previews"))),
+    boards: new Set(texts(field(value, "boards"))),
     note: id !== null && hasFolder ? { folder: { path }, id } : null,
+    commands: texts(field(value, "commands")),
   };
 }
 
@@ -131,4 +144,10 @@ export function rememberSession(): void {
   void rememberHub(next).catch(() => {
     lastSent = null;
   });
+}
+
+/** Notes that a command was run from the command search, for its "Used last" (ADR 0059). */
+export function rememberCommand(id: string): void {
+  session.commands = withRecent(session.commands, id);
+  rememberSession();
 }

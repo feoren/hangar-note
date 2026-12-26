@@ -3,23 +3,33 @@
 // it was when it closes. The hangar look shows the same list while there are no notes. Every key
 // comes from shortcuts.ts, the module that also binds it.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
+import type { Translate } from "./i18n";
 import { CloseIcon } from "./icons";
 import type { ShortcutState } from "./api";
 import {
   clipboardNoteShortcutLabel,
+  screenClipShortcutLabel,
+  inboxShortcutLabel,
+  previewLinkShortcutLabel,
   dictationKeyName,
   followLinkLabels,
   levelShortcutLabel,
   moveShortcutLabel,
+  paletteShortcutLabels,
   newNoteShortcutLabel,
   printShortcutLabel,
   quickSearchShortcutLabel,
   selectionKeyLabels,
   chatShortcutLabel,
   findShortcutLabel,
+  besideLabels,
+  focusShortcutLabel,
+  paneShortcutLabel,
+  foldShortcutLabel,
   shortcutLabel,
+  tableBarShortcutLabel,
   textSizeShortcutLabel,
   sidebarShortcutLabel,
   type DictationKey,
@@ -74,6 +84,10 @@ export type KeyListModel = Pick<
   | "quickSearchShortcutState"
   | "clipboardNoteShortcut"
   | "clipboardNoteShortcutState"
+  | "screenClipShortcut"
+  | "screenClipShortcutState"
+  | "inboxShortcut"
+  | "inboxShortcutState"
 >;
 
 /** The keys and what they do, in the order they matter to someone new. */
@@ -110,14 +124,31 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
       t("keys.clipboardNote"),
       hints,
     ),
+    ...anywhereEntry(
+      PLATFORM !== "windows" || m.screenClipShortcut === undefined
+        ? undefined
+        : screenClipShortcutLabel(m.screenClipShortcut, PLATFORM, t),
+      m.screenClipShortcutState,
+      t("keys.screenClip"),
+      hints,
+    ),
+    ...anywhereEntry(
+      m.inboxShortcut === undefined ? undefined : inboxShortcutLabel(m.inboxShortcut, PLATFORM, t),
+      m.inboxShortcutState,
+      t("keys.inbox"),
+      hints,
+    ),
   ];
   const fixed = (keys: string, label: string): KeyEntry => ({ keys, label });
   const follow = followLinkLabels(PLATFORM, t);
   // Choosing several notes in the list (ADR 0033).
   const choose = selectionKeyLabels(PLATFORM, t);
+  const palette = paletteShortcutLabels(PLATFORM, t);
   return [
     fixed(m.quickKeys, t("notes.new")),
     ...anywhere,
+    // The command search (ADR 0059): with text selected Ctrl+K links it, see below.
+    fixed(`${palette.short}, ${palette.always}`, t("palette.open")),
     // Only while dictation is on: the key does nothing otherwise (ADR 0049).
     ...(dictation === null ? [] : [fixed(dictationKeyName(dictation, t), t("dictation.button"))]),
     fixed("F2", t("notes.rename")),
@@ -127,6 +158,16 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
       `${t("level.private")}, ${t("level.project")}, ${t("level.team")}`,
     ),
     fixed(sidebarShortcutLabel(PLATFORM, t), t("nav.toggle")),
+    // The focus mode, and folding the section at the cursor (ADR 0063).
+    fixed(focusShortcutLabel(PLATFORM, t), t("focus.mode")),
+    // The notes side by side (ADR 0071).
+    fixed(t("links.keys", besideLabels(PLATFORM, t)), t("panes.beside")),
+    fixed(
+      `${paneShortcutLabel("next", PLATFORM, t)}, ${paneShortcutLabel("previous", PLATFORM, t)}`,
+      t("panes.next"),
+    ),
+    fixed(paneShortcutLabel("large", PLATFORM, t), t("panes.largeKey")),
+    fixed(foldShortcutLabel(PLATFORM, t), t("section.toggle")),
     fixed(printShortcutLabel(PLATFORM, t), t("keys.print")),
     // In the open note; F3 goes on in it.
     fixed(findShortcutLabel("find", PLATFORM, t), t("find.menu")),
@@ -140,8 +181,20 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(shortcutLabel("heading", PLATFORM, t), t("format.heading")),
     fixed(shortcutLabel("bullet", PLATFORM, t), t("format.bullet")),
     fixed(shortcutLabel("task", PLATFORM, t), t("format.task")),
+    // The hint for a date being typed (ADR 0067).
+    fixed(t("key.tab"), t("keys.dateHint")),
+    fixed(t("key.escape"), t("keys.dateHintHide")),
+    // The preview of a link with the cursor in it (ADR 0069).
+    fixed(previewLinkShortcutLabel(PLATFORM, t), t("keys.previewLink")),
+    // Words that name another note (ADR 0076): the same keys as on a link.
+    fixed(PLATFORM === "mac" ? "⌥↩" : `${t("key.alt")}+${t("key.enter")}`, t("keys.linkWords")),
     // A link `[[Title]]` to another note (ADR 0016).
-    fixed(shortcutLabel("link", PLATFORM, t), t("format.link")),
+    fixed(shortcutLabel("link", PLATFORM, t), t("palette.linkKey")),
+    // The "/" menu and the bar of a table's rows and columns (ADR 0060).
+    fixed("/", t("slash.keys")),
+    // Text snippets (ADR 0072): `;`, then Tab or Enter.
+    fixed(";", t("keys.snippet")),
+    fixed(tableBarShortcutLabel(PLATFORM, t), t("table.bar")),
     fixed(chatShortcutLabel(PLATFORM, t), t("chat.title")),
     fixed(t("links.keys", follow), t("keys.followLink")),
     fixed(
@@ -156,6 +209,10 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(choose.clear, t("keys.selectClear")),
     // The free board of the paper look (ADR 0039).
     fixed(moveShortcutLabel(PLATFORM, t), t("keys.moveCard")),
+    // The calendar (ADR 0062): a task is picked up, moved with the arrows and dropped.
+    fixed(t("dictation.keySpace"), t("keys.moveTask")),
+    // The task board of a note (ADR 0077).
+    fixed(t("dictation.keySpace"), t("keys.boardCard")),
   ];
 }
 
@@ -191,7 +248,27 @@ export function KeysList({ m }: { m: NotesModel }) {
 }
 
 export function KeysDialog({ m, onClose }: { m: NotesModel; onClose: () => void }) {
-  const { t } = m;
+  return (
+    <HelpDialog t={m.t} title={m.t("menu.keys")} onClose={onClose}>
+      <KeysList m={m} />
+    </HelpDialog>
+  );
+}
+
+/** The small modal box of Help's pages. */
+export function HelpDialog({
+  t,
+  title,
+  wide = false,
+  onClose,
+  children,
+}: {
+  t: Translate;
+  title: string;
+  wide?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -213,7 +290,7 @@ export function KeysDialog({ m, onClose }: { m: NotesModel; onClose: () => void 
   return (
     <dialog
       ref={dialog}
-      className="keys-dialog"
+      className={wide ? "keys-dialog wide" : "keys-dialog"}
       aria-labelledby="keys-title"
       onClose={onClose}
       onCancel={(event) => {
@@ -227,7 +304,7 @@ export function KeysDialog({ m, onClose }: { m: NotesModel; onClose: () => void 
     >
       <div className="keys-box">
         <header className="keys-head">
-          <h2 id="keys-title">{t("menu.keys")}</h2>
+          <h2 id="keys-title">{title}</h2>
           <button
             type="button"
             className="icon-button"
@@ -238,7 +315,7 @@ export function KeysDialog({ m, onClose }: { m: NotesModel; onClose: () => void 
             <CloseIcon />
           </button>
         </header>
-        <KeysList m={m} />
+        {children}
       </div>
     </dialog>
   );

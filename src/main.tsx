@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./density.css";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { lazy, StrictMode, Suspense } from "react";

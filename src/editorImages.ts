@@ -12,7 +12,7 @@
 // limits is scaled down before (imageShrink.ts). Resizing an image is editorImageSize.ts.
 
 import { isolateHistory } from "@codemirror/commands";
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
   EditorSelection,
   StateEffect,
@@ -30,6 +30,7 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 
+import { FILE_DROP } from "./browserGuard";
 import { imageSizes, type LinkPlace, type ResizeWords } from "./editorImageSize";
 import { imageTextButtons, type EditorImageText, type ImageTextRead } from "./editorImageText";
 import { fitImage } from "./imageShrink";
@@ -247,6 +248,8 @@ interface PendingPaste {
   selected: string;
   /** Resolves once the paste is over. */
   done: Promise<void>;
+  /** Not while only a file dialog is open. */
+  waits: () => boolean;
 }
 
 /** A paste that is over, with the place of what it put into the text. */
@@ -290,7 +293,7 @@ let lastPaste = 0;
 
 /** The images of the note in the editor that are still on their way, `null` without one. */
 export function pendingImages(view: EditorView): Promise<void> | null {
-  const pastes = view.state.field(pendingPastes, false) ?? [];
+  const pastes = (view.state.field(pendingPastes, false) ?? []).filter((paste) => paste.waits());
   if (pastes.length === 0) return null;
   return Promise.all(pastes.map((paste) => paste.done)).then(() => undefined);
 }
@@ -299,7 +302,7 @@ export function pendingImages(view: EditorView): Promise<void> | null {
  * Puts `insert` where the paste `id` stood; an empty one only ends the paste. `false` when its
  * note is gone or locked meanwhile.
  */
-function finishPaste(view: EditorView, id: number, insert: string): boolean {
+function finishPaste(view: EditorView, id: number, insert: string, ownLine: boolean): boolean {
   const { state } = view;
   const paste = state.field(pendingPastes, false)?.find((each) => each.id === id);
   if (paste === undefined) return false;
@@ -308,11 +311,12 @@ function finishPaste(view: EditorView, id: number, insert: string): boolean {
     return false;
   }
   const intact = state.sliceDoc(paste.from, paste.to) === paste.selected;
-  const from = paste.from;
-  const to = intact ? paste.to : from;
+  const pasted = { from: paste.from, to: intact ? paste.to : paste.from };
   const { main } = state.selection;
   // The cursor goes behind the image only when it still waits where the image was pasted.
-  const waits = main.from === from && main.to === to;
+  const waits = main.from === pasted.from && main.to === pasted.to;
+  let { from, to } = pasted;
+  if (ownLine) ({ from, to, insert } = onOwnLine(state, from, to, insert));
   view.dispatch({
     changes: { from, to, insert },
     ...(waits
@@ -325,6 +329,58 @@ function finishPaste(view: EditorView, id: number, insert: string): boolean {
   });
   if (waits) showPasted(view, from + insert.length);
   return true;
+}
+
+/** The tables and code blocks on the lines from `from` to `to`: where nothing may be put into. */
+function blockAt(state: EditorState, from: number, to: number) {
+  const start = state.doc.lineAt(from).from;
+  const end = state.doc.lineAt(to).to;
+  const tree = ensureSyntaxTree(state, end, 200) ?? syntaxTree(state);
+  const blocks: { from: number; to: number; closed: boolean }[] = [];
+  tree.iterate({
+    from: start,
+    to: end,
+    enter: (node) => {
+      if (!["Table", "FencedCode", "CodeBlock"].includes(node.name)) return true;
+      if (node.to < start || node.from > end) return false;
+      // A fence without its closing mark runs to the end of the text.
+      const closed = node.name !== "FencedCode" || node.node.getChildren("CodeMark").length > 1;
+      blocks.push({ from: node.from, to: node.to, closed });
+      return false;
+    },
+  });
+  const [first] = blocks;
+  const last = blocks.at(-1);
+  if (first === undefined || last === undefined) return null;
+  return { from: first.from, to: last.to, closed: last.closed };
+}
+
+/**
+ * `insert` on a line of its own, without cutting a word: a place inside a written line moves to
+ * that line's end, one in a table or a code block behind the whole of it, after a blank line (a
+ * code block that is never closed: in front of it). At the end of the note a new line follows,
+ * where the cursor then waits.
+ */
+function onOwnLine(state: EditorState, from: number, to: number, insert: string) {
+  const { doc } = state;
+  const block = blockAt(state, from, to);
+  if (block !== null) {
+    if (!block.closed) {
+      const before = doc.lineAt(block.from).from;
+      const gap = before > 0 && doc.lineAt(before - 1).text.trim() !== "" ? "\n" : "";
+      return { from: before, to: before, insert: `${gap}${insert}\n\n` };
+    }
+    const after = doc.lineAt(block.to).to;
+    return { from: after, to: after, insert: `\n\n${insert}${after === doc.length ? "\n" : ""}` };
+  }
+  let line = doc.lineAt(from);
+  if (from === to && line.text.trim() !== "") from = to = line.to;
+  line = doc.lineAt(from);
+  if (doc.sliceString(line.from, from).trim() !== "") insert = `\n${insert}`;
+  const end = doc.lineAt(to);
+  if (doc.sliceString(to, end.to).trim() !== "") insert = `${insert}\n`;
+  else if (to === doc.length) insert = `${insert}\n`;
+  return { from, to, insert };
 }
 
 /** Brings the image below the line at `pos` into view: a paste at the lower edge shows its image. */
@@ -345,50 +401,88 @@ function showPasted(view: EditorView, pos: number): void {
 /** What the windows are told about a paste (see [`EditorImages`]). */
 type PasteReports = Pick<EditorImages, "onFailed" | "onDropped" | "onShrunk" | "takes">;
 
-async function storeImages(
+/**
+ * Keeps the place `at` for something that takes a moment (an image, an attached file): it moves
+ * with the text, and `finish` puts the insert there, answering `false` when the note is gone.
+ * [`pendingImages`] waits for it too. Needs [`imagePaste`] in the editor.
+ */
+export function laterInsert(
   view: EditorView,
-  files: readonly File[],
-  scope: ImageScope,
-  { onFailed, onDropped, onShrunk, takes }: PasteReports,
-  gone: () => boolean,
-): Promise<void> {
-  // Reported at the end: a window takes its line away at the next change, the paste below included.
-  let failure: { error: unknown } | null = null;
-  let shrunk = false;
-  const { from, to } = view.state.selection.main;
+  at: { from: number; to: number },
+  { ownLine = false, waits = true } = {},
+) {
   lastPaste += 1;
   const id = lastPaste;
   let over: () => void = () => undefined;
   const done = new Promise<void>((resolve) => {
     over = resolve;
   });
+  const { from, to } = at;
+  let waited = waits;
   view.dispatch({
-    effects: pasteStarted.of({ id, from, to, selected: view.state.sliceDoc(from, to), done }),
+    effects: pasteStarted.of({
+      id,
+      from,
+      to,
+      selected: view.state.sliceDoc(from, to),
+      done,
+      waits: () => waited,
+    }),
   });
+  return {
+    finish: (insert: string): boolean => {
+      try {
+        return finishPaste(view, id, insert, ownLine);
+      } finally {
+        over();
+      }
+    },
+    /** From now on whoever saves or leaves the note waits for it. */
+    wait: () => {
+      waited = true;
+    },
+    /** Ends it without touching a destroyed editor. */
+    drop: () => {
+      over();
+    },
+  };
+}
+
+export async function storeImages(
+  view: EditorView,
+  files: readonly File[],
+  scope: ImageScope,
+  { onFailed, onDropped, onShrunk, takes }: PasteReports,
+  gone: () => boolean,
+  at: { from: number; to: number } = view.state.selection.main,
+  ownLine = false,
+): Promise<void> {
+  // Reported at the end: a window takes its line away at the next change, the paste below included.
+  let failure: { error: unknown } | null = null;
+  let shrunk = false;
+  const later = laterInsert(view, at, { ownLine });
   const links: string[] = [];
   try {
-    try {
-      // One after another: a large one takes a lot of memory while it is scaled down.
-      for (const file of files) {
-        const image = await fitImage(file);
-        if (image === null) {
-          failure = { error: "image-too-large" };
-          continue;
-        }
-        links.push(imageMarkdown(await scope.add(await fileBase64(image.blob))));
-        shrunk ||= image.shrunk;
+    // One after another: a large one takes a lot of memory while it is scaled down.
+    for (const file of files) {
+      const image = await fitImage(file);
+      if (image === null) {
+        failure = { error: "image-too-large" };
+        continue;
       }
-    } catch (error) {
-      failure = { error };
+      links.push(imageMarkdown(await scope.add(await fileBase64(image.blob))));
+      shrunk ||= image.shrunk;
     }
-    // A destroyed editor would still take the change and report it to be saved.
-    const placed = !gone() && finishPaste(view, id, takes?.() === false ? "" : links.join("\n"));
-    if (links.length > 0 && !placed) onDropped();
-    else if (failure !== null) onFailed(failure.error);
-    else if (shrunk) onShrunk();
-  } finally {
-    over();
+  } catch (error) {
+    failure = { error };
   }
+  // A destroyed editor would still take the change and report it to be saved.
+  let placed = false;
+  if (gone()) later.drop();
+  else placed = later.finish(takes?.() === false ? "" : links.join("\n"));
+  if (links.length > 0 && !placed) onDropped();
+  else if (failure !== null) onFailed(failure.error);
+  else if (shrunk) onShrunk();
 }
 
 /** Takes pasted images into the note. */
@@ -415,9 +509,17 @@ export function imagePaste(scope: ImageScope, reports: PasteReports): Extension 
   ];
 }
 
-/** A note that takes no images (a shared one): a pasted image only says so. */
+/** A note that takes no images or files (a shared one): a paste or a drop only says so. */
 export function imagesRefused(onRefused: () => void): Extension {
-  return EditorView.domEventHandlers({
+  const takes = EditorView.contentAttributes.of({ [FILE_DROP]: "" });
+  const handlers = EditorView.domEventHandlers({
+    drop: (event, view) => {
+      // CodeMirror would put the text of a dropped file into the note.
+      if ((event.dataTransfer?.files.length ?? 0) === 0) return false;
+      event.preventDefault();
+      if (!view.state.readOnly) onRefused();
+      return true;
+    },
     paste: (event, view) => {
       if (pastedImages(event.clipboardData).length === 0) return false;
       event.preventDefault();
@@ -425,4 +527,5 @@ export function imagesRefused(onRefused: () => void): Extension {
       return true;
     },
   });
+  return [takes, handlers];
 }

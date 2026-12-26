@@ -26,12 +26,21 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use serde::{Deserialize, Serialize, Serializer};
 
 mod bulk;
-pub use bulk::{merge_codes, way, BulkChange, NoteTarget, Outcomes, Way, MAX_BULK_NOTES};
+mod cleanup;
+mod inbox;
+mod restructure;
+mod snooze;
+pub use bulk::{
+    inbox_deleted, merge_codes, way, BulkChange, NoteTarget, Outcomes, Way, MAX_BULK_NOTES,
+};
+pub use cleanup::{CleanupNote, CleanupScan, CleanupTarget, STALE_DAYS};
+pub use inbox::{appended_text, Appended, NewInbox};
+pub use restructure::{MergeSource, Merged, Split, LEAVES_FILES_CODE, TOO_MANY_CODE};
 
 use crate::branch::{branch_title, read_head, valid_branch, Head};
 use crate::capture;
@@ -39,25 +48,31 @@ use crate::categories::{Category, CategoryError, CategoryStore, DeletedCategory}
 use crate::fsio::{lock, now_ms};
 use crate::history::{HistoryError, HistoryStore, HistorySummary, VersionKind, VersionRow};
 use crate::images::without_images_cut;
+use crate::images::{self, ImageData, ImageKind, ImageName};
 use crate::links::{self, Candidate};
 use crate::locked::moves::under_way;
 use crate::locked::steps::io_step;
-use crate::marks::{valid_day, MarkError, MarkStore, Marks};
+use crate::marks::{valid_day, MarkError, MarkStore, Marks, Snooze};
 use crate::meta::{CardPlace, MetaError, MetaStore, NoteColor, NoteLook};
 use crate::notes::away::{Gone, PlainFile};
 use crate::notes::{
     check_id, excerpt, folder_key, validate_title, FolderInfo, NoteFolder, NotesError, NotesStore,
     ScanRead, SearchHit, GENERAL_KEY, MAX_NOTE_BYTES, MAX_SCOPES, MAX_SCOPE_NOTES,
 };
+use crate::opened::{self, OpenedStore};
 use crate::program::ProgramName;
 use crate::recur;
+use crate::reminders::StateStore;
+use crate::saved_searches::{DeletedSearch, SavedSearch, SearchError, SearchStore, MAX_UNDO};
 use crate::sets::{self, Applied, SetNote};
 use crate::tasks;
 use crate::templates::{
     name_from_title, DeletedTemplate, DeletedTemplateRef, TemplateError, TemplateStore,
     TemplateView, MAX_TEMPLATE_BYTES,
 };
+use crate::thumbs::{self, ThumbStore};
 use crate::ui::tabs;
+use data_encoding::BASE64;
 
 /// Deleted templates kept for "Undo" in memory; older ones can no longer be undone.
 const MAX_DELETED_TEMPLATES: usize = 20;
@@ -204,6 +219,8 @@ pub enum ServiceError {
     #[error(transparent)]
     Templates(#[from] TemplateError),
     #[error(transparent)]
+    Searches(#[from] SearchError),
+    #[error(transparent)]
     History(#[from] HistoryError),
     /// The note sits on the desktop: its sticky note is its only editor.
     #[error("The note sits on the desktop; its sticky note is its editor")]
@@ -232,6 +249,7 @@ impl ServiceError {
             Self::Categories(error) => error.code(),
             Self::Marks(error) => error.code(),
             Self::Templates(error) => error.code(),
+            Self::Searches(error) => error.code(),
             Self::History(error) => error.code(),
             Self::OnDesktop => ON_DESKTOP_CODE,
             Self::NotOpen => NOT_OPEN_CODE,
@@ -254,6 +272,8 @@ pub enum Editor {
     Hub,
     /// The note's sticky window: only while the note is on the desktop.
     Sticky,
+    /// An append to the inbox (ADR 0068): wherever the note is; its editors merge it.
+    Backend,
 }
 
 /// One row of the notes list.
@@ -274,10 +294,20 @@ pub struct NoteRow {
     pub pinned: bool,
     /// In the archive (ADR 0032): only the archive's list answers rows that say so.
     pub archived: bool,
+    /// The inbox note (ADR 0068).
+    pub inbox: bool,
+    /// Put away until a day, or back from that (ADR 0074).
+    pub snooze: Option<Snooze>,
+    /// The sign before its title (ADR 0079).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<&'static str>,
     /// The first [`PREVIEW_BYTES`] of the content, an image as its alternative text (ADR 0038).
     pub preview: String,
     /// Where its card lies in the paper look, if it was placed by hand (ADR 0039).
     pub card: Option<CardPlace>,
+    /// The address of the first image of the start of the text (ADR 0080), for its thumbnail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 /// Which notes of a scope a list holds (ADR 0032).
@@ -307,8 +337,15 @@ pub struct HitRow {
     pub pinned: bool,
     /// In the archive (ADR 0032): a search still finds it and says so.
     pub archived: bool,
+    /// As [`NoteRow::inbox`].
+    pub inbox: bool,
     /// As [`NoteRow::card`].
     pub card: Option<CardPlace>,
+    /// As in [`NoteRow`].
+    pub snooze: Option<Snooze>,
+    /// The sign before its title (ADR 0079).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<&'static str>,
 }
 
 /// One note's card place to set, or to forget with `null` (ADR 0039).
@@ -381,6 +418,9 @@ pub struct BranchCreated {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedNote {
+    /// The sign before its title (ADR 0079).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<&'static str>,
     pub folder_key: String,
     pub path: Option<PathBuf>,
     pub id: String,
@@ -393,6 +433,8 @@ pub struct OpenedNote {
     pub on_desktop: bool,
     /// In the archive (ADR 0032).
     pub archived: bool,
+    /// Put away until a day, or back from that (ADR 0074).
+    pub snooze: Option<Snooze>,
     pub on_top: bool,
     /// The sticky note turns see-through while not in use (ADR 0018).
     pub see_through: bool,
@@ -447,6 +489,9 @@ pub struct TaskWritten {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskNote {
+    /// The sign before its title (ADR 0079).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<&'static str>,
     pub folder_key: String,
     pub path: Option<PathBuf>,
     pub id: String,
@@ -568,6 +613,17 @@ pub struct NotesService {
     categories: CategoryStore,
     marks: MarkStore,
     templates: TemplateStore,
+    /// Saved searches (ADR 0061); `None` unless [`Self::with_saved_searches`] gives a file.
+    searches: Option<SearchStore>,
+    /// The small pictures of the list (ADR 0080); none without a data folder.
+    thumbs: Option<ThumbStore>,
+    /// Deleted saved searches, for "Undo": a window names one by its ID.
+    deleted_searches: Mutex<Vec<DeletedSearch>>,
+    /// The day each note was last opened (ADR 0073); `None` unless [`Self::with_opened`] gives a
+    /// file.
+    opened: Option<OpenedStore>,
+    /// The number of the latest [`Self::cleanup_scan`]; an older one stops.
+    cleanup_generation: AtomicU64,
     /// Earlier versions of the notes (ADR 0019); off unless [`Self::with_history`] gives a folder.
     /// Shared with the shared notes, whose versions live in the same tree (ADR 0023).
     history: Arc<HistoryStore>,
@@ -589,6 +645,15 @@ pub struct NotesService {
     /// left. One lock for all notes: an editor writes a note in milliseconds, and the windows
     /// write one at a time anyway.
     editors: Mutex<()>,
+    /// One append to the inbox at a time, so two quick ones never make two inboxes.
+    inbox_appends: Mutex<()>,
+    /// What "Undo" of the last splits and merges needs (ADR 0075); a window names one by number.
+    receipts: Mutex<restructure::Receipts>,
+    /// Splitting, merging and locking a note never run at once. Taken before every other lock of
+    /// this service.
+    restructuring: Mutex<()>,
+    /// What `reminders.json` keeps, told when tasks move into another note.
+    reminded: OnceLock<Arc<StateStore>>,
     /// The links of every note as last read (ADR 0024), so [`Self::backlinks`] reads only the
     /// notes changed since. In memory for this run, at most [`MAX_LINK_CACHE_BYTES`].
     link_cache: Mutex<LinkCache>,
@@ -655,12 +720,21 @@ impl NotesService {
             categories,
             marks,
             templates,
+            searches: None,
+            thumbs: None,
+            deleted_searches: Mutex::default(),
+            opened: None,
+            cleanup_generation: AtomicU64::new(0),
             history: Arc::new(HistoryStore::off()),
             auto_titled: Mutex::default(),
             blank: Mutex::default(),
             new_marked: Mutex::default(),
             deleted_templates: Mutex::default(),
             editors: Mutex::default(),
+            inbox_appends: Mutex::default(),
+            receipts: Mutex::default(),
+            restructuring: Mutex::default(),
+            reminded: OnceLock::new(),
             link_cache: Mutex::default(),
             backlinks_generation: AtomicU64::new(0),
             task_scan_generation: AtomicU64::new(0),
@@ -678,6 +752,96 @@ impl NotesService {
     pub fn with_history(mut self, history: HistoryStore) -> Self {
         self.history = Arc::new(history);
         self
+    }
+
+    /// The service keeping the thumbnails of the list in `thumbs` (ADR 0080).
+    #[must_use]
+    pub fn with_thumbnails(mut self, thumbs: ThumbStore) -> Self {
+        self.thumbs = Some(thumbs);
+        self
+    }
+
+    /// The small picture of a private note's image (ADR 0080), `address` being the one its row
+    /// named. `None` for an image that cannot be read, which shows nothing.
+    ///
+    /// The note's text is not read for this: that reconciles the whole scope under the store's
+    /// lock, which a list full of pictures would do over and over.
+    pub fn thumbnail(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        address: &str,
+    ) -> Result<Option<ImageData>, ServiceError> {
+        let key = Self::key(folder, id)?;
+        let (Some(thumbs), Some(image)) = (&self.thumbs, ImageName::parse(address)) else {
+            return Ok(None);
+        };
+        let answer = |png: Vec<u8>| ImageData {
+            mime: ImageKind::Png.mime(),
+            data: BASE64.encode(&png),
+        };
+        if let Some(png) = thumbs.get(&key.scope, &key.id, &image) {
+            return Ok(Some(answer(png)));
+        }
+        // Drawn outside the lock; handed out only if the note is still there afterwards.
+        let Some(png) = images::read_bytes(&self.store, folder, &image)
+            .ok()
+            .and_then(|bytes| thumbs::render(image.kind(), &bytes))
+        else {
+            return Ok(None);
+        };
+        let kept = thumbs.put(&key.scope, &key.id, &image, &png, || {
+            self.store
+                .note_files(Some(&key.scope))
+                .iter()
+                .any(|note| note.id == key.id)
+        });
+        Ok(kept.then(|| answer(png)))
+    }
+
+    /// Whether thumbnails are kept: the person's switch for pictures in the list.
+    pub fn keep_thumbnails(&self, keep: bool) {
+        if let Some(thumbs) = &self.thumbs {
+            thumbs.set_enabled(keep);
+        }
+    }
+
+    /// The start's clean up, once: thumbnails of notes that are not listed any more, and what a
+    /// crash left half written.
+    pub fn sweep_thumbnails(&self) {
+        if let Some(thumbs) = &self.thumbs {
+            thumbs.sweep(|| match self.store.listed_ids() {
+                Ok(listed) => listed,
+                Err(error) => {
+                    eprintln!("hangar-note: thumbnails not cleaned up: {error}");
+                    None
+                }
+            });
+        }
+    }
+
+    /// The service keeping the saved searches in `searches` (ADR 0061).
+    #[must_use]
+    pub fn with_saved_searches(mut self, searches: SearchStore) -> Self {
+        self.searches = Some(searches);
+        self
+    }
+
+    /// The service keeping the days notes were opened in `opened` (ADR 0073).
+    #[must_use]
+    pub fn with_opened(mut self, opened: OpenedStore) -> Self {
+        self.opened = Some(opened);
+        self
+    }
+
+    /// A window opened the note on `day` (the local day).
+    pub fn note_opened(&self, folder: &NoteFolder, id: &str, day: &str) {
+        let Some(store) = self.opened.as_ref().filter(|_| self.store.writable()) else {
+            return;
+        };
+        if let Ok(key) = Self::key(folder, id) {
+            opened::record(store, &key.scope, &key.id, day);
+        }
     }
 
     pub fn store(&self) -> &NotesStore {
@@ -766,6 +930,12 @@ impl NotesService {
                     categories: self.categories.of(&scope, &info.id),
                     pinned: self.marks.with(|marks| marks.is_pinned(&scope, &info.id)),
                     archived: archive.contains(&info.id),
+                    inbox: self.marks.with(|marks| marks.is_inbox(&scope, &info.id)),
+                    snooze: self
+                        .marks
+                        .with(|marks| marks.snooze(&scope, &info.id).cloned()),
+                    symbol: self.marks.with(|marks| marks.symbol(&scope, &info.id)),
+                    picture: thumbs::first_image(&preview).map(|image| image.address()),
                     folder_key: scope.clone(),
                     path: folder.path.clone(),
                     id: info.id,
@@ -837,6 +1007,18 @@ impl NotesService {
         scope: &str,
         listed: &[(crate::notes::NoteInfo, String)],
     ) {
+        // Also those of notes another program deleted, and of images taken out of a note. The
+        // cache is this app's own, so also while the notes cannot be written.
+        if let Some(thumbs) = &self.thumbs {
+            let pictured = listed
+                .iter()
+                .filter_map(|(info, preview)| {
+                    let image = thumbs::first_image(preview)?;
+                    Some((info.id.as_str(), image.hash().to_owned()))
+                })
+                .collect();
+            thumbs.retain(scope, &pictured);
+        }
         if !self.store.writable() {
             return;
         }
@@ -846,7 +1028,11 @@ impl NotesService {
         let history = self
             .history
             .has_others(scope, &shown, std::time::Instant::now());
-        if !categories && !marks && !history {
+        let opened = self
+            .opened
+            .as_ref()
+            .is_some_and(|store| store.with(|opened| opened.has_others(scope, &shown)));
+        if !categories && !marks && !history && !opened {
             return;
         }
         let kept = match self.kept_ids(folder, scope) {
@@ -869,6 +1055,15 @@ impl NotesService {
             });
             if let Err(error) = pruned {
                 eprintln!("hangar-note: marks not cleaned up: {error}");
+            }
+        }
+        if let Some(store) = self.opened.as_ref().filter(|_| opened) {
+            let pruned = store.change(|data| {
+                data.prune(scope, &kept);
+                Ok::<_, crate::docfile::DocIo>(())
+            });
+            if let Err(error) = pruned {
+                eprintln!("hangar-note: opening days not cleaned up: {error}");
             }
         }
         if history {
@@ -982,6 +1177,15 @@ impl NotesService {
                     archived: self
                         .marks
                         .with(|marks| marks.is_archived(&hit.folder_key, &hit.id)),
+                    inbox: self
+                        .marks
+                        .with(|marks| marks.is_inbox(&hit.folder_key, &hit.id)),
+                    snooze: self
+                        .marks
+                        .with(|marks| marks.snooze(&hit.folder_key, &hit.id).cloned()),
+                    symbol: self
+                        .marks
+                        .with(|marks| marks.symbol(&hit.folder_key, &hit.id)),
                     hit,
                     color: look.color,
                     on_desktop: look.open,
@@ -1000,7 +1204,12 @@ impl NotesService {
         let archived = self
             .marks
             .with(|marks| marks.is_archived(&key.scope, &key.id));
+        let snooze = self
+            .marks
+            .with(|marks| marks.snooze(&key.scope, &key.id).cloned());
+        let symbol = self.marks.with(|marks| marks.symbol(&key.scope, &key.id));
         Ok(OpenedNote {
+            symbol,
             auto_titled: lock(&self.auto_titled).contains(&key),
             folder_key: key.scope,
             path: folder.path.clone(),
@@ -1011,6 +1220,7 @@ impl NotesService {
             color: look.color,
             on_desktop: look.open,
             archived,
+            snooze,
             on_top: look.on_top,
             see_through: look.see_through,
             project_only: look.project_only && folder.path.is_some(),
@@ -1343,6 +1553,7 @@ impl NotesService {
         {
             return Ok(false);
         }
+        self.drop_thumbnail(&key);
         lock(&self.blank).remove(&key);
         lock(&self.auto_titled).remove(&key);
         lock(&self.new_marked).remove(&key);
@@ -1363,6 +1574,16 @@ impl NotesService {
         Ok(self.store.remove_plain(note, hidden)?)
     }
 
+    /// Holds off splits, merges and their undo while a note is locked, and the other way round.
+    pub(crate) fn restructure_guard(&self) -> MutexGuard<'_, ()> {
+        lock(&self.restructuring)
+    }
+
+    /// Tasks that a split or a merge moves keep what was shown and put off under `store`.
+    pub fn follow_reminders(&self, store: Arc<StateStore>) {
+        let _ = self.reminded.set(store);
+    }
+
     /// Forgets everything Hangar Note keeps about a note that is locked now: its look, marks and
     /// categories, and what this run remembers of its text.
     pub(crate) fn forget_locked(&self, key: &NoteKey) -> Result<(), ServiceError> {
@@ -1372,6 +1593,7 @@ impl NotesService {
         // A look at the links that is under way would put the note's back.
         self.backlinks_generation.fetch_add(1, Ordering::Relaxed);
         lock(&self.link_cache).remove(&(key.scope.clone(), key.id.clone()));
+        lock(&self.receipts).clear();
         let between = |name| {
             let path = std::path::Path::new(&key.id);
             io_step(name, path).map_err(|source| NotesError::Io {
@@ -1389,7 +1611,41 @@ impl NotesService {
         })?;
         between("looks-categories")?;
         self.categories.forget_note(&key.scope, &key.id)?;
+        self.change_opened(|opened| opened.forget(&key.scope, &key.id));
         Ok(())
+    }
+
+    /// Changes the opening days; a failure is logged, as nothing else depends on them.
+    fn change_opened(&self, change: impl FnOnce(&mut crate::opened::Opened)) {
+        let Some(store) = &self.opened else {
+            return;
+        };
+        let changed = store.change(|data| {
+            change(data);
+            Ok::<_, crate::docfile::DocIo>(())
+        });
+        if let Err(error) = changed {
+            eprintln!("hangar-note: opening days not changed: {error}");
+        }
+    }
+
+    /// Removes the thumbnail of a note that is locked now. A program that holds the file makes this
+    /// fail; the move asks again later.
+    pub(crate) fn forget_thumbnail(&self, key: &NoteKey) -> std::io::Result<()> {
+        self.thumbs
+            .as_ref()
+            .map_or(Ok(()), |thumbs| thumbs.remove(&key.scope, &key.id))
+    }
+
+    /// The thumbnail of a note that is gone; one that stays goes with the next list.
+    fn drop_thumbnail(&self, key: &NoteKey) {
+        let removed = self.thumbs.as_ref().map(|t| t.remove(&key.scope, &key.id));
+        if let Some(Err(error)) = removed {
+            eprintln!(
+                "hangar-note: thumbnail not removed: {}",
+                crate::fsio::log_cause(&error)
+            );
+        }
     }
 
     /// [`Self::delete`] for a caller that holds the editor lock.
@@ -1398,6 +1654,7 @@ impl NotesService {
         if !(blank && self.store.discard_empty_note(folder, &key.id)?) {
             self.store.delete_note(folder, &key.id)?;
         }
+        self.drop_thumbnail(key);
         lock(&self.blank).remove(key);
         lock(&self.auto_titled).remove(key);
         lock(&self.new_marked).remove(key);
@@ -1611,6 +1868,7 @@ impl NotesService {
                 Ok::<_, MarkError>(())
             })?;
             self.history.carry_over(&key.scope, &key.id, restored)?;
+            self.change_opened(|opened| opened.carry_over(&key.scope, &key.id, restored));
         }
         Ok(())
     }
@@ -1694,6 +1952,25 @@ impl NotesService {
         Ok(self
             .marks
             .change(|marks| marks.set_pinned(&key.scope, &key.id, pinned))?)
+    }
+
+    /// Gives a note the sign before its title (ADR 0079) or takes it away; answers what it has
+    /// now. Only a note that exists gets one, and only while the notes can be written.
+    pub fn set_symbol(
+        &self,
+        folder: &NoteFolder,
+        id: &str,
+        symbol: Option<&str>,
+    ) -> Result<Option<&'static str>, ServiceError> {
+        self.check_writable()?;
+        let key = Self::key(folder, id)?;
+        if symbol.is_some() {
+            self.store.title(folder, &key.id)?;
+        }
+        Ok(self.marks.change(|marks| {
+            marks.set_symbol(&key.scope, &key.id, symbol)?;
+            Ok::<_, MarkError>(marks.symbol(&key.scope, &key.id))
+        })?)
     }
 
     // ---- The archive (ADR 0032) ----------------------------------------------------------------
@@ -2053,6 +2330,64 @@ impl NotesService {
         Ok(TemplateView::from(&restored))
     }
 
+    // ---- Saved searches (ADR 0061) --------------------------------------------------------------
+
+    fn searches(&self) -> Result<&SearchStore, ServiceError> {
+        self.searches
+            .as_ref()
+            .ok_or_else(|| SearchError::Unknown.into())
+    }
+
+    /// The saved searches as the file holds them now.
+    pub fn list_saved_searches(&self) -> Vec<SavedSearch> {
+        self.searches
+            .as_ref()
+            .map_or_else(Vec::new, |store| store.refresh().list())
+    }
+
+    pub fn create_saved_search(
+        &self,
+        name: &str,
+        query: &str,
+    ) -> Result<SavedSearch, ServiceError> {
+        self.check_writable()?;
+        let id = uuid::Uuid::new_v4().to_string();
+        Ok(self
+            .searches()?
+            .change(|data| data.create(&id, name, query))?)
+    }
+
+    pub fn rename_saved_search(&self, id: &str, name: &str) -> Result<SavedSearch, ServiceError> {
+        self.check_writable()?;
+        Ok(self.searches()?.change(|data| data.rename(id, name))?)
+    }
+
+    /// Deletes a saved search, never a note; [`Self::restore_saved_search`] takes it back.
+    pub fn delete_saved_search(&self, id: &str) -> Result<(), ServiceError> {
+        self.check_writable()?;
+        let deleted = self.searches()?.change(|data| data.delete(id))?;
+        let mut kept = lock(&self.deleted_searches);
+        kept.push(deleted);
+        if kept.len() > MAX_UNDO {
+            kept.remove(0);
+        }
+        Ok(())
+    }
+
+    pub fn restore_saved_search(&self, id: &str) -> Result<SavedSearch, ServiceError> {
+        self.check_writable()?;
+        let id = check_id(id).map_err(|_| SearchError::InvalidId)?;
+        let id = id.as_str();
+        let deleted = lock(&self.deleted_searches)
+            .iter()
+            .find(|other| other.id() == id)
+            .cloned()
+            .ok_or(SearchError::Unknown)?;
+        let restored = self.searches()?.change(|data| data.restore(&deleted))?;
+        lock(&self.deleted_searches).retain(|other| other.id() != id);
+        Ok(restored)
+    }
+
     // ---- Open tasks and links (ADR 0016) ------------------------------------------------------
 
     /// The open tasks of the notes in `folders` (the scopes the list shows), grouped by note,
@@ -2106,6 +2441,7 @@ impl NotesService {
             count += rows.len();
             let look = self.meta.get(&note.scope, &note.id);
             notes.push(TaskNote {
+                symbol: self.marks.with(|marks| marks.symbol(&note.scope, &note.id)),
                 folder_key: note.scope.clone(),
                 path: note.path.clone(),
                 id: note.id.clone(),
@@ -2569,6 +2905,29 @@ impl NotesService {
     }
 }
 
+/// A service over folders of a test's own.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::meta::MetaWrites;
+    use crate::test_support::TempDir;
+
+    pub fn service(dir: &TempDir) -> NotesService {
+        let store = NotesStore::new(&dir.path().join("notes"), Arc::new(AtomicBool::new(true)));
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        NotesService::new(store, meta, categories, marks, templates).with_opened(OpenedStore::open(
+            &dir.path().join(opened::OPENED_FILE),
+            MetaWrites::Allowed,
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2600,6 +2959,35 @@ mod tests {
         });
         assert!(tabs::join(service.meta(), &a, &b, None).unwrap());
         (a, b)
+    }
+
+    #[test]
+    fn saved_searches_are_kept_undone_and_need_writable_notes() {
+        let dir = TempDir::new("service-searches");
+        let flag = Arc::new(AtomicBool::new(true));
+        let store = NotesStore::new(&dir.path().join("notes"), Arc::clone(&flag));
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service =
+            NotesService::new(store, meta, categories, marks, templates).with_saved_searches(
+                SearchStore::open(&dir.path().join("searches.json"), MetaWrites::Allowed),
+            );
+        let first = service
+            .create_saved_search("Work", "has:tasks work")
+            .unwrap();
+        service.create_saved_search("Milk", "milk").unwrap();
+        service.delete_saved_search(&first.id).unwrap();
+        assert_eq!(service.list_saved_searches().len(), 1);
+        service.restore_saved_search(&first.id).unwrap();
+        assert_eq!(service.list_saved_searches()[0], first);
+        flag.store(false, Ordering::SeqCst);
+        assert_eq!(
+            service.create_saved_search("No", "x").unwrap_err().code(),
+            "read-only"
+        );
+        assert_eq!(service.list_saved_searches().len(), 2);
     }
 
     /// ADR 0052: what a program's remembered name lives by.
@@ -2814,6 +3202,348 @@ mod tests {
         std::fs::write(&trash_index, emptied.to_string()).unwrap();
         service.list_notes(&folder).unwrap();
         assert!(!service.marks().with(|m| m.is_pinned(GENERAL_KEY, &b)));
+    }
+
+    /// ADR 0079: a note's symbol shows in its row, its opened note and a search, follows it through
+    /// the trash, and only a note that exists gets one.
+    #[test]
+    fn a_symbol_shows_with_its_note_and_stays_through_the_trash() {
+        let dir = TempDir::new("service-symbols");
+        let service = service(&dir);
+        let folder = NoteFolder::general();
+        let a = service
+            .create_with_text(&folder, "A", "needle", NoteColor::Lemon)
+            .unwrap();
+        assert_eq!(
+            service.set_symbol(&folder, &a, Some("star")).unwrap(),
+            Some("star")
+        );
+        assert!(service.set_symbol(&folder, &a, Some("nonsense")).is_err());
+        let unknown = "00000000-0000-4000-8000-000000000000";
+        assert!(service.set_symbol(&folder, unknown, Some("star")).is_err());
+        assert_eq!(service.list_notes(&folder).unwrap()[0].symbol, Some("star"));
+        assert_eq!(service.open_note(&folder, &a).unwrap().symbol, Some("star"));
+        assert_eq!(service.search("needle").unwrap()[0].symbol, Some("star"));
+        service.delete(&folder, &a).unwrap();
+        service.list_notes(&folder).unwrap();
+        let back = service.restore(&folder, &a).unwrap();
+        assert_eq!(
+            service.open_note(&folder, &back).unwrap().symbol,
+            Some("star")
+        );
+        assert_eq!(service.set_symbol(&folder, &back, None).unwrap(), None);
+        assert_eq!(service.list_notes(&folder).unwrap()[0].symbol, None);
+    }
+
+    /// ADR 0080: a row names the first image of its note, the thumbnail comes from that image
+    /// alone, and it goes from the cache with the note.
+    #[test]
+    fn a_thumbnail_comes_with_the_image_and_goes_with_the_note() {
+        let dir = TempDir::new("service-thumbs");
+        let service =
+            service(&dir).with_thumbnails(ThumbStore::new(dir.path().join(thumbs::THUMBS_DIR)));
+        let cache = dir.path().join(thumbs::THUMBS_DIR);
+        let cached = || std::fs::read_dir(&cache).map_or(0, |files| files.count());
+        let folder = NoteFolder::general();
+        let png = thumbs::tests::png(200, 100);
+        let address = images::add(service.store(), &folder, &BASE64.encode(&png)).unwrap();
+        let text = format!("Hello\n\n![photo]({address})");
+        let with = service
+            .create_with_text(&folder, "A", &text, NoteColor::Lemon)
+            .unwrap();
+        let without = service
+            .create_with_text(
+                &folder,
+                "B",
+                "![x](https://example.test/x.png)",
+                NoteColor::Lemon,
+            )
+            .unwrap();
+        let rows = service.list_notes(&folder).unwrap();
+        let picture = |id: &str| {
+            rows.iter()
+                .find(|row| row.id == id)
+                .unwrap()
+                .picture
+                .clone()
+        };
+        assert_eq!(picture(&with), Some(address.clone()));
+        assert_eq!(picture(&without), None);
+        assert_eq!(
+            service
+                .thumbnail(&folder, &without, "https://example.test/x.png")
+                .unwrap(),
+            None
+        );
+        assert_eq!(cached(), 0);
+
+        let first = service
+            .thumbnail(&folder, &with, &address)
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.mime, "image/png");
+        assert_eq!(cached(), 1);
+        assert_eq!(
+            service.thumbnail(&folder, &with, &address).unwrap(),
+            Some(first)
+        );
+
+        // Deleted: gone at once, and nothing is drawn for the note anymore.
+        service.delete(&folder, &with).unwrap();
+        assert_eq!(cached(), 0);
+        assert_eq!(service.thumbnail(&folder, &with, &address).unwrap(), None);
+        assert_eq!(cached(), 0);
+        let back = service.restore(&folder, &with).unwrap();
+        service
+            .thumbnail(&folder, &back, &address)
+            .unwrap()
+            .unwrap();
+        // Locked: gone at once (`locked/moves_tests.rs` has the whole way).
+        service
+            .forget_thumbnail(&NotesService::key(&folder, &back).unwrap())
+            .unwrap();
+        assert_eq!(cached(), 0);
+
+        // A damaged image shows nothing.
+        std::fs::write(
+            dir.path().join("notes/general").join(&address),
+            b"\x89PNG\r\n\x1a\nbroken",
+        )
+        .unwrap();
+        assert_eq!(service.thumbnail(&folder, &back, &address).unwrap(), None);
+        assert_eq!(cached(), 0);
+    }
+
+    /// A note with a picture and its thumbnail drawn; the service, the note, the image's address.
+    fn pictured(dir: &TempDir, writable: &Arc<AtomicBool>) -> (NotesService, String, String) {
+        let store = NotesStore::new(&dir.path().join("notes"), Arc::clone(writable));
+        let meta = MetaStore::open(&dir.path().join("meta.json"), MetaWrites::Allowed);
+        let categories =
+            CategoryStore::open(&dir.path().join("categories.json"), MetaWrites::Allowed);
+        let (marks, templates) = crate::test_support::own_stores(dir.path());
+        let service = NotesService::new(store, meta, categories, marks, templates)
+            .with_thumbnails(ThumbStore::new(dir.path().join(thumbs::THUMBS_DIR)));
+        let folder = NoteFolder::general();
+        let png = thumbs::tests::png(20, 20);
+        let address = images::add(service.store(), &folder, &BASE64.encode(&png)).unwrap();
+        let id = service
+            .create_with_text(&folder, "A", &format!("![p]({address})"), NoteColor::Lemon)
+            .unwrap();
+        service.thumbnail(&folder, &id, &address).unwrap().unwrap();
+        (service, id, address)
+    }
+
+    fn cached_files(dir: &TempDir) -> usize {
+        std::fs::read_dir(dir.path().join(thumbs::THUMBS_DIR)).map_or(0, |files| files.count())
+    }
+
+    /// The clean-up page, several notes at once and merging put notes into the trash on their own
+    /// ways: no picture of them stays.
+    #[test]
+    fn a_thumbnail_goes_on_every_way_into_the_trash() {
+        let folder = NoteFolder::general();
+        for way in ["cleanup", "many", "merge"] {
+            let dir = TempDir::new("thumbs-ways");
+            let (service, id, _) = pictured(&dir, &Arc::new(AtomicBool::new(true)));
+            assert_eq!(cached_files(&dir), 1, "{way}");
+            let version = service.open_note(&folder, &id).unwrap().version;
+            match way {
+                "cleanup" => {
+                    let target = CleanupTarget {
+                        folder: folder.clone(),
+                        id,
+                        version,
+                    };
+                    assert_eq!(service.cleanup_delete(&[target]).0, vec![None]);
+                }
+                "many" => {
+                    let target = NoteTarget {
+                        folder: folder.clone(),
+                        id,
+                        color: None,
+                    };
+                    let out = service.change_many(&[target], &BulkChange::Delete);
+                    assert!(out.iter().all(Result::is_ok));
+                }
+                _ => {
+                    let other = service
+                        .create_with_text(&folder, "B", "b", NoteColor::Lemon)
+                        .unwrap();
+                    let sources = [id, other].map(|id| MergeSource {
+                        folder: folder.clone(),
+                        id,
+                    });
+                    let made = service.merge_notes(&sources, "Both", "Untitled").unwrap();
+                    assert_eq!(made.trashed, 2);
+                }
+            }
+            assert_eq!(cached_files(&dir), 0, "{way}");
+        }
+    }
+
+    /// The person takes the image out of the note, or puts another one in: the old picture of it
+    /// does not stay on disk.
+    #[test]
+    fn a_thumbnail_goes_with_its_image() {
+        let dir = TempDir::new("thumbs-replaced");
+        let (service, id, _) = pictured(&dir, &Arc::new(AtomicBool::new(true)));
+        let folder = NoteFolder::general();
+        service.list_notes(&folder).unwrap();
+        assert_eq!(cached_files(&dir), 1);
+        let other = thumbs::tests::png(30, 30);
+        let second = images::add(service.store(), &folder, &BASE64.encode(&other)).unwrap();
+        service
+            .store()
+            .write_note(&folder, &id, &format!("![q]({second})"))
+            .unwrap();
+        service.list_notes(&folder).unwrap();
+        assert_eq!(cached_files(&dir), 0);
+        service.thumbnail(&folder, &id, &second).unwrap().unwrap();
+        service
+            .store()
+            .write_note(&folder, &id, "no picture")
+            .unwrap();
+        service.list_notes(&folder).unwrap();
+        assert_eq!(cached_files(&dir), 0);
+    }
+
+    /// Moving a note into the shared notes takes its thumbnail at once.
+    #[test]
+    fn a_thumbnail_goes_with_a_note_moved_away() {
+        let dir = TempDir::new("thumbs-moved");
+        let (service, id, _) = pictured(&dir, &Arc::new(AtomicBool::new(true)));
+        let folder = NoteFolder::general();
+        let (_, version) = service.store().read_note_versioned(&folder, &id).unwrap();
+        assert!(service.delete_unchanged(&folder, &id, &version).unwrap());
+        assert_eq!(cached_files(&dir), 0);
+    }
+
+    /// Locking is not done while the thumbnail is still there: the journal tries again.
+    #[test]
+    fn a_thumbnail_that_stays_is_told_and_goes_later() {
+        let dir = TempDir::new("thumbs-stuck");
+        let (service, id, _) = pictured(&dir, &Arc::new(AtomicBool::new(true)));
+        let folder = NoteFolder::general();
+        let key = NotesService::key(&folder, &id).unwrap();
+        let cache = dir.path().join(thumbs::THUMBS_DIR);
+        let file = std::fs::read_dir(&cache)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        {
+            // Held open without sharing (Windows), or in a folder nothing can be removed from.
+            #[cfg(windows)]
+            let _held = {
+                use std::os::windows::fs::OpenOptionsExt as _;
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(&file)
+                    .unwrap()
+            };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o500)).unwrap();
+            }
+            assert!(service.forget_thumbnail(&key).is_err());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+        }
+        assert!(file.exists());
+        service.forget_thumbnail(&key).unwrap();
+        assert!(!file.exists());
+    }
+
+    /// Another program deleted the note while the notes cannot be written: the list still drops
+    /// its thumbnail.
+    #[test]
+    fn a_read_only_list_drops_thumbnails_of_gone_notes() {
+        let dir = TempDir::new("thumbs-read-only");
+        let writable = Arc::new(AtomicBool::new(true));
+        let (service, id, _) = pictured(&dir, &writable);
+        let folder = NoteFolder::general();
+        std::fs::remove_file(service.store().note_path(&folder, &id).unwrap()).unwrap();
+        writable.store(false, Ordering::Relaxed);
+        service.list_notes(&folder).unwrap();
+        assert_eq!(cached_files(&dir), 0);
+    }
+
+    /// The start clears what belongs to no note any more, also half written files, and leaves
+    /// everything alone while the notes folder is not there.
+    #[test]
+    fn the_start_sweeps_thumbnails_nothing_shows() {
+        let dir = TempDir::new("thumbs-sweep");
+        let (service, _, _) = pictured(&dir, &Arc::new(AtomicBool::new(true)));
+        let cache = dir.path().join(thumbs::THUMBS_DIR);
+        for name in ["general~gone~ab.png", "other~a~ab.png", ".left.tmp"] {
+            std::fs::write(cache.join(name), b"x").unwrap();
+        }
+        let away = dir.path().join("away");
+        std::fs::rename(dir.path().join("notes"), &away).unwrap();
+        service.sweep_thumbnails();
+        assert_eq!(cached_files(&dir), 4);
+        std::fs::rename(&away, dir.path().join("notes")).unwrap();
+        service.sweep_thumbnails();
+        assert_eq!(cached_files(&dir), 1);
+    }
+
+    #[test]
+    fn switching_pictures_off_empties_the_cache_and_keeps_nothing() {
+        let dir = TempDir::new("thumbs-off");
+        let (service, id, address) = pictured(&dir, &Arc::new(AtomicBool::new(true)));
+        let folder = NoteFolder::general();
+        service.keep_thumbnails(false);
+        assert_eq!(cached_files(&dir), 0);
+        // A look that was still under way is answered, but leaves no file.
+        assert!(service.thumbnail(&folder, &id, &address).unwrap().is_some());
+        assert_eq!(cached_files(&dir), 0);
+        service.keep_thumbnails(true);
+        service.thumbnail(&folder, &id, &address).unwrap().unwrap();
+        assert_eq!(cached_files(&dir), 1);
+    }
+
+    #[test]
+    #[ignore = "timing, run by hand in release"]
+    fn timing_of_5000_notes_with_pictures() {
+        let dir = TempDir::new("thumbs-timing");
+        let service =
+            service(&dir).with_thumbnails(ThumbStore::new(dir.path().join(thumbs::THUMBS_DIR)));
+        let folder = NoteFolder::general();
+        let png = thumbs::tests::png(4000, 3000);
+        let address = images::add(service.store(), &folder, &BASE64.encode(&png)).unwrap();
+        let filler = "Garden, shopping and a talk about the roof.\n\n".repeat(60);
+        let text = format!("{filler}![photo]({address})");
+        let first = service
+            .create_with_text(&folder, "n0", &text, NoteColor::Lemon)
+            .unwrap();
+        // Written past the store: each create rewrites the index, which is not what is timed.
+        let scope = dir.path().join("notes/general");
+        for n in 1..5_000 {
+            std::fs::write(scope.join(format!("n{n}.md")), &text).unwrap();
+        }
+        service.list_notes(&folder).unwrap();
+        let started = std::time::Instant::now();
+        let rows = service.list_notes(&folder).unwrap();
+        println!("list of {}: {:?}", rows.len(), started.elapsed());
+        let started = std::time::Instant::now();
+        let looked = (0..5_000)
+            .filter(|_| thumbs::first_image(&text).is_some())
+            .count();
+        println!("first image of {looked} texts: {:?}", started.elapsed());
+        for round in ["drawn", "from the cache"] {
+            let started = std::time::Instant::now();
+            service
+                .thumbnail(&folder, &first, &address)
+                .unwrap()
+                .unwrap();
+            println!("12 MP picture {round}: {:?}", started.elapsed());
+        }
     }
 
     fn ids(rows: Vec<NoteRow>) -> Vec<String> {

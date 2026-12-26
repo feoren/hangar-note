@@ -183,7 +183,7 @@ The number of locked notes, their IDs, times and sizes (in steps of 256 bytes) s
 
 ### Locking a note
 A journal in the data folder (readable by its owner only, since a file name can tell the title) is
-written **before** the sealed file: scope, source ID, file name, index record, trash copies with their hashes, plaintext
+written **before** the sealed file: scope, source ID, file name, title, index record, trash copies with their hashes, plaintext
 version, vault, target ID, hash of the sealed file and the hidden name of step 4. So it usually tells
 the title, until the last step; a move that stopped and is neither carried on nor given up keeps it
 for good.
@@ -204,8 +204,10 @@ for good.
    are gone. A new title meanwhile counts as a change.
 5. `removed`: trash copies and their entries, temporary files with the text, desktop notifications,
    reminder keys (from the present text **and** the earlier versions, before those go), earlier
-   versions, set entries, marks, categories, `meta.json` and everything held in memory go. Reminder
-   keys are unsalted hashes of a task's words (`reminders.rs:93-125`) and confirm a guess.
+   versions, set entries, marks, categories, `meta.json`, its title among the link titles turned down and
+   everything held in memory go. Reminder
+   keys are unsalted hashes of a task's words (`reminders.rs:93-125`) and confirm a guess; the key a
+   task had in the note it was split off from stays for up to 30 days.
    What goes by the ID (versions, reminder keys, set entries, marks, categories, `meta.json`) stays
    if another note in the list has that ID by now, and its versions are counted in the result.
 6. `cleaned`: from here on the ID may be another note's, so only temporary files and what is held in
@@ -350,7 +352,8 @@ for good.
 > From now on this note is encrypted. Earlier copies may still exist: in backups, in the Git history,
 > in Hangar Drive (30 days by default), in the version history or trash of services like OneDrive or
 > Dropbox, and on your other computers, in chats with an AI program, as a title in links
-> of other notes, in Windows' shadow copies and
+> of other notes, in earlier versions of a note it was split off from, in the trash after a merge
+> (ADR 0075), in Windows' shadow copies and
 > as remains on the disk. We cannot delete those. If the note was very secret, change what it
 > contains (passwords) and turn on Windows' drive encryption.
 >

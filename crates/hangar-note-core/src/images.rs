@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use data_encoding::BASE64;
 use serde::{Serialize, Serializer};
 
+use crate::attachments;
 use crate::fsio::{
     create_private_dir, is_regular_dir, is_regular_file, read_capped, write_atomic,
     write_atomic_new,
@@ -303,7 +304,7 @@ pub struct ImageName {
 
 impl ImageName {
     /// The name of an image with these bytes.
-    fn of(bytes: &[u8]) -> Option<Self> {
+    pub(crate) fn of(bytes: &[u8]) -> Option<Self> {
         Some(Self {
             kind: ImageKind::of(bytes)?,
             hash: content_version(bytes),
@@ -533,10 +534,63 @@ fn addresses(text: &str) -> impl Iterator<Item = (Range<usize>, ImageName)> + '_
 /// The images `text` names, each once, in the order of the text.
 pub fn named_in(text: &str) -> Vec<ImageName> {
     let mut seen = HashSet::new();
+    let read = unescaped(text);
     addresses(text)
+        .chain(addresses(&read))
         .map(|(_, name)| name)
         .filter(|name| seen.insert(name.clone()))
         .collect()
+}
+
+/// The characters of an address that Markdown also reads from an entity.
+const ENTITIES: [(&str, char); 4] = [
+    ("sol;", '/'),
+    ("period;", '.'),
+    ("lowbar;", '_'),
+    ("percnt;", '%'),
+];
+
+/// `text` with numeric entities, the named ones an address can hide in and backslash escapes
+/// resolved, as Markdown reads a link's address.
+pub(crate) fn unescaped(text: &str) -> Cow<'_, str> {
+    if !text.contains(['&', '\\']) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['&', '\\']) {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 1..];
+        let (read, used) = if rest[at..].starts_with('\\') {
+            match tail.chars().next() {
+                Some(next) if next.is_ascii_punctuation() => (next, 2),
+                _ => ('\\', 1),
+            }
+        } else {
+            entity(tail).map_or(('&', 1), |(c, length)| (c, length + 1))
+        };
+        out.push(read);
+        rest = &rest[at + used..];
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
+/// The character and length of the entity `tail` starts with, after its `&`.
+fn entity(tail: &str) -> Option<(char, usize)> {
+    if let Some(number) = tail.strip_prefix('#') {
+        let (digits, radix, skipped) = match number.strip_prefix(['x', 'X']) {
+            Some(hex) => (hex, 16, 2),
+            None => (number, 10, 1),
+        };
+        let end = digits.find(';').filter(|end| (1..=7).contains(end))?;
+        let code = u32::from_str_radix(&digits[..end], radix).ok()?;
+        return Some((char::from_u32(code)?, skipped + end + 1));
+    }
+    ENTITIES
+        .iter()
+        .find(|(name, _)| tail.starts_with(name))
+        .map(|(name, c)| (*c, name.len()))
 }
 
 /// Where the image link `![alt](` that ends right before `address` starts, and its alternative text
@@ -548,6 +602,24 @@ fn link_before(text: &str, from: usize, address: usize) -> Option<(usize, &str)>
     before[open..]
         .starts_with('[')
         .then(|| (from + start, &before[open + 1..]))
+}
+
+/// Where the link `[name](` to an attached file that ends right before `address` starts, and its
+/// name. A `!` before it goes along. Looks back to `from` at most.
+fn file_link_before(text: &str, from: usize, address: usize) -> Option<(usize, &str)> {
+    let before = &text[from..address];
+    let before = before
+        .strip_suffix('<')
+        .unwrap_or(before)
+        .strip_suffix("](")?;
+    let open = before.rfind(['[', ']', '\n'])?;
+    if !before[open..].starts_with('[') {
+        return None;
+    }
+    let start = before[..open]
+        .strip_suffix('!')
+        .map_or(open, |shorter| shorter.len());
+    Some((from + start, &before[open + 1..]))
 }
 
 /// The widths an image can be given in its alternative text, in CSS pixels.
@@ -575,17 +647,38 @@ fn shown_name(alt: &str) -> &str {
 pub fn without_images(text: &str) -> Cow<'_, str> {
     let mut shown: Option<String> = None;
     let mut from = 0;
-    for (place, _) in addresses(text) {
+    let mut images = addresses(text).map(|(place, _)| (place, true)).peekable();
+    let mut files = attachments::addresses(text)
+        .map(|(place, _)| (place, false))
+        .peekable();
+    // Both kinds of address in the order of the text.
+    let places = std::iter::from_fn(move || match (images.peek(), files.peek()) {
+        (Some((image, _)), Some((file, _))) if file.start < image.start => files.next(),
+        (Some(_), _) => images.next(),
+        (None, _) => files.next(),
+    });
+    for (place, image) in places {
         let out = shown.get_or_insert_with(|| String::with_capacity(text.len()));
-        let link = text[place.end..]
+        // The address of a file may stand in angle brackets.
+        let angled =
+            !image && text[..place.start].ends_with('<') && text[place.end..].starts_with(">)");
+        let end = place.end + usize::from(angled);
+        let link = text[end..]
             .starts_with(')')
-            .then(|| link_before(text, from, place.start))
+            .then(|| {
+                if image {
+                    link_before(text, from, place.start)
+                        .map(|(start, alt)| (start, shown_name(alt)))
+                } else {
+                    file_link_before(text, from, place.start)
+                }
+            })
             .flatten();
         match link {
-            Some((start, alt)) => {
+            Some((start, name)) => {
                 out.push_str(&text[from..start]);
-                out.push_str(shown_name(alt));
-                from = place.end + 1;
+                out.push_str(name);
+                from = end + 1;
             }
             None => {
                 out.push_str(&text[from..place.start]);
@@ -607,13 +700,29 @@ pub fn without_images(text: &str) -> Cow<'_, str> {
 pub fn without_images_cut(text: &str) -> String {
     let started = text.rfind("](").and_then(|at| {
         let address = at + 2;
-        let (start, alt) = link_before(text, 0, address)?;
-        starts_address(&text[address..]).then_some((start, alt))
+        let rest = &text[address..];
+        if starts_file_address(rest) {
+            file_link_before(text, 0, address)
+        } else {
+            let (start, alt) = link_before(text, 0, address)?;
+            starts_address(rest).then_some((start, shown_name(alt)))
+        }
     });
     match started {
-        Some((start, alt)) => format!("{}{}", without_images(&text[..start]), shown_name(alt)),
+        Some((start, name)) => format!("{}{name}", without_images(&text[..start])),
         None => without_images(text).into_owned(),
     }
+}
+
+/// Whether `rest` is the beginning of the address of an attached file that the cut went through:
+/// enough of it to tell, and no end of the link yet.
+fn starts_file_address(rest: &str) -> bool {
+    let folder = format!("{}/", attachments::FILES_DIR);
+    let Some(file) = rest.strip_prefix(&folder) else {
+        return !rest.is_empty() && folder.starts_with(rest);
+    };
+    !file.contains(|c: char| c == ')' || c.is_whitespace())
+        && file.bytes().take(32).all(is_hash_digit)
 }
 
 /// Whether `rest` is the beginning of an image address (or a whole one).

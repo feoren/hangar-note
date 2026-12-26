@@ -28,10 +28,16 @@
 
 import MarkdownIt, { type StateCore, type Token } from "markdown-it";
 
+import { calloutSvg } from "./calloutIcons";
+import { calloutKind } from "./callouts";
+
 import { lineDue, parseRule, ruleWord, type Rule } from "./dueDates";
 import { markHiddenChars } from "./hiddenChars";
+import { createTranslator, detectLanguage } from "./i18n";
 import { lineLinks } from "./links";
+import { FILE_SLOT } from "./fileCardView";
 import { splitWidth } from "./imageWidth";
+import { fileLinks, fileNameOf, isFilePath } from "./noteFiles";
 import { isImagePath } from "./noteImages";
 import { IMAGE_SLOT, IMAGE_SLOT_ALT, IMAGE_SLOT_WIDTH } from "./noteImageView";
 
@@ -109,6 +115,11 @@ function badgeDue(NewToken: StateCore["Token"], inline: Token): void {
   }
 }
 
+/** An address with its name decoded: markdown-it encodes what the source writes as it is. */
+function fileNameKey(path: string): string {
+  return `${path.slice(0, path.lastIndexOf("/"))}/${fileNameOf(path) ?? ""}`;
+}
+
 function createRenderer(editableTasks: boolean) {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
   const escape = md.utils.escapeHtml;
@@ -119,6 +130,33 @@ function createRenderer(editableTasks: boolean) {
   };
 
   md.renderer.rules.link_close = () => "</span>";
+
+  // The outline finds a heading by its line (ADR 0063).
+  md.renderer.rules.heading_open = (tokens, index, options, _env, self) => {
+    const token = tokens[index];
+    if (token?.map != null) token.attrSet("data-line", String(token.map[0]));
+    return self.renderToken(tokens, index, options);
+  };
+
+  // A wide table scrolls in its own box. The column's alignment is a class: markdown-it's `style`
+  // attribute is one the content security policy refuses.
+  md.renderer.rules.table_open = () => `<div class="md-table"><table>\n`;
+  md.renderer.rules.table_close = () => "</table></div>\n";
+  const cell: NonNullable<typeof md.renderer.rules.th_open> = (
+    tokens,
+    index,
+    options,
+    _env,
+    self,
+  ) => {
+    const token = tokens[index];
+    const align = /text-align:(center|right)/.exec(String(token?.attrGet("style") ?? ""))?.[1];
+    if (token?.attrs) token.attrs = token.attrs.filter(([name]) => name !== "style");
+    if (align !== undefined) token?.attrJoin("class", `md-align-${align}`);
+    return self.renderToken(tokens, index, options);
+  };
+  md.renderer.rules.th_open = cell;
+  md.renderer.rules.td_open = cell;
 
   /** Rendered code with its hidden characters as marked dots (hiddenChars.ts). */
   const marked = (html: string) =>
@@ -179,6 +217,46 @@ function createRenderer(editableTasks: boolean) {
     return false;
   });
 
+  // A quote of the top level that starts with `[!TIP]` alone is a box (ADR 0078): the mark goes,
+  // a symbol and a word take its place.
+  md.core.ruler.push("callouts", (state) => {
+    const tokens = state.tokens;
+    for (let index = 0; index + 2 < tokens.length; index += 1) {
+      const open = tokens[index];
+      const inline = tokens[index + 2];
+      if (open?.type !== "blockquote_open" || open.level !== 0) continue;
+      if (tokens[index + 1]?.type !== "paragraph_open" || inline?.type !== "inline") continue;
+      const children = inline.children ?? [];
+      let end = children.findIndex(
+        (child) => child.type === "softbreak" || child.type === "hardbreak",
+      );
+      if (end < 0) end = children.length;
+      const kind = calloutKind(inline.content.split("\n", 1)[0] ?? "");
+      if (kind === null) continue;
+      open.attrJoin("class", `md-callout md-callout-${kind}`);
+      const title = new state.Token("callout_title", "p", 0);
+      title.meta = { kind };
+      title.block = true;
+      children.splice(0, end + 1);
+      tokens.splice(index + 1, 0, title);
+      index += 1;
+      // The paragraph held the mark alone: it goes whole.
+      if (children.length === 0) tokens.splice(index + 1, 3);
+    }
+    return false;
+  });
+
+  md.renderer.rules["callout_title"] = (tokens, index) => {
+    const meta: unknown = tokens[index]?.meta;
+    const kind = calloutKind(
+      typeof meta === "object" && meta !== null && "kind" in meta ? `[!${String(meta.kind)}]` : "",
+    );
+    if (kind === null) return "";
+    const lang = typeof document === "undefined" ? "" : document.documentElement.lang;
+    const word = createTranslator(detectLanguage(lang))(`callout.${kind}`);
+    return `<p class="md-callout-title">${calloutSvg(kind)}<span>${escape(word)}</span></p>\n`;
+  };
+
   // Last, once the text is joined: a text token holding `[[Title]]` is split into text and links.
   md.core.ruler.push("note_links", (state) => {
     for (const block of state.tokens) {
@@ -210,6 +288,42 @@ function createRenderer(editableTasks: boolean) {
     }
     return false;
   });
+
+  // A link to an attached file (ADR 0065) becomes an empty slot holding its name; `fillFiles`
+  // draws the card. The link's own words are dropped: they cannot disguise the file.
+  md.core.ruler.push("note_files", (state) => {
+    for (const block of state.tokens) {
+      if (block.type !== "inline" || !block.children) continue;
+      const children: typeof block.children = [];
+      let inside = false;
+      // Only an address that stands literally in the source, as the editor and the lock see it.
+      const written = new Set(fileLinks(block.content).map((link) => fileNameKey(link.path)));
+      for (const child of block.children) {
+        const href = child.type === "link_open" ? String(child.attrGet("href") ?? "") : "";
+        if (isFilePath(href) && written.has(fileNameKey(href))) {
+          const token = new state.Token("note_file", "span", 0);
+          token.meta = { path: href };
+          children.push(token);
+          inside = true;
+        } else if (inside) {
+          if (child.type === "link_close") inside = false;
+        } else {
+          children.push(child);
+        }
+      }
+      block.children = children;
+    }
+    return false;
+  });
+
+  md.renderer.rules["note_file"] = (tokens, index) => {
+    const meta: unknown = tokens[index]?.meta;
+    const path =
+      typeof meta === "object" && meta !== null && "path" in meta && typeof meta.path === "string"
+        ? meta.path
+        : "";
+    return `<span class="note-file" ${FILE_SLOT}="${escape(path)}">${escape(fileNameOf(path) ?? "")}</span>`;
+  };
 
   md.renderer.rules["note_link"] = (tokens, index) => {
     const meta: unknown = tokens[index]?.meta;

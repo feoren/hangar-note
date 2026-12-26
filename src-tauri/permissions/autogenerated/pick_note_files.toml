@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-note-files"
+description = "Enables the pick_note_files command without any pre-configured scope."
+commands.allow = ["pick_note_files"]
+
+[[permission]]
+identifier = "deny-pick-note-files"
+description = "Denies the pick_note_files command without any pre-configured scope."
+commands.deny = ["pick_note_files"]

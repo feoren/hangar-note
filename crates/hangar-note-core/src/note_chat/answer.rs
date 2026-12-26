@@ -236,6 +236,23 @@ fn closing(rest: &str, kind: Kind, note: &str) -> Option<(usize, usize)> {
     outside.or(if read.inside() { first } else { None })
 }
 
+/// An answer that is only ever text (a question over all notes): without its thinking, and no
+/// tag in it means anything.
+pub fn plain(raw: &str, done: bool) -> Answer {
+    let mut text = raw.replace("\r\n", "\n");
+    if drop_thinking(&mut text, "") {
+        return Answer {
+            thinking: true,
+            ..Answer::default()
+        };
+    }
+    let mut reply = text.trim();
+    if !done {
+        reply = without_partial(reply, "<think>");
+    }
+    chat(reply)
+}
+
 /// Reads the answer so far. `done`: no more text comes. `note`: what the model read; `part`: the
 /// part of it that a block replaces (the selection, else all of it).
 pub fn read(raw: &str, done: bool, note: &str, part: &str) -> Answer {

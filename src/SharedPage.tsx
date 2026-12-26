@@ -23,9 +23,12 @@ import { createCursorStore } from "./cursorStats";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import { DictationButton } from "./DictationButton";
+import { followRoom } from "./pageRoom";
 import { useDictationTarget } from "./useDictation";
 import { formatBarWords } from "./editorFormatBar";
+import { foldWords } from "./editorFold";
 import { useFindKeys, usePageFind } from "./findKeys";
+import { FocusLeave } from "./FocusLeave";
 import { HangarSendDialog } from "./HangarSendDialog";
 import { sessionLabel } from "./hangarSend";
 import { BackIcon, HistoryIcon, MoreIcon, PaletteIcon, SearchIcon } from "./icons";
@@ -33,9 +36,11 @@ import { PopupMenu, type MenuItem } from "./PopupMenu";
 import type { SaveState } from "./saver";
 import { UNTITLED_TITLES } from "./i18n";
 import { AREA_LINE_NUMBERS, readLineNumbers, useLineNumbers } from "./lineNumbersChoice";
+import { NoteOutline } from "./NoteOutline";
 import { titleFromText } from "./notes";
 import { checklistProgress } from "./noteText";
 import { copyText } from "./clipboard";
+import { createOutlineStore, editorSections } from "./outline";
 import {
   oldKeyQuestion,
   sharedErrorKey,
@@ -44,7 +49,12 @@ import {
   type SharedEditing,
   type SharedSession,
 } from "./sharedNotes";
-import { findShortcutLabel, matchHubShortcut, matchNoteShortcut } from "./shortcuts";
+import {
+  findShortcutLabel,
+  matchHubShortcut,
+  matchNoteShortcut,
+  endsComposition,
+} from "./shortcuts";
 import { ChatButton, NoteChat } from "./NoteChat";
 import { useHangarInstalled } from "./useHangar";
 import { PLATFORM } from "./useNotesArea";
@@ -72,6 +82,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
   /** The chat at the foot of the note (ADR 0050). */
   const [chatOpen, setChatOpen] = useState(false);
   const [cursor] = useState(createCursorStore);
+  const [outline] = useState(createOutlineStore);
   const [lineNumbers, setLineNumbers] = useLineNumbers(AREA_LINE_NUMBERS);
   useEffect(() => {
     editor.current?.setLineNumbers(lineNumbers);
@@ -130,6 +141,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
           due: editorDue(t),
           calc: editorCalc(t),
           formatBar: formatBarWords(t, PLATFORM),
+          sections: { words: foldWords(t), store: outline },
           onImageRefused: m.imagesOnlyPrivate,
         });
         setLoad({ state: "ready" });
@@ -257,7 +269,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
   };
 
   useFindKeys(host, editor);
-  usePageFind(m.setPageFind, editor, { shown: ready, writable: true });
+  usePageFind(m.setPageFind, editor, { shown: ready, writable: true, outline });
 
   const menuItems = (): MenuItem[] => [
     {
@@ -395,6 +407,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
             </button>
           </>
         )}
+        <FocusLeave m={m} />
       </header>
       {question !== null && load.state === "ready" && (
         <div
@@ -447,7 +460,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
         aria-label={title === "" ? t("sharedNotes.noteLabel") : title}
         hidden={load.state === "failed"}
       >
-        <div className="note-body">
+        <div className="note-body" ref={followRoom}>
           <div className="note-page">
             {load.state === "ready" &&
               (renaming ? (
@@ -461,6 +474,7 @@ export function SharedPage({ m }: { m: NotesModel }) {
                     event.currentTarget.select();
                   }}
                   onKeyDown={(event) => {
+                    if (endsComposition(event.nativeEvent)) return;
                     if (event.key === "Enter") {
                       event.preventDefault();
                       commitRename(event.currentTarget.value);
@@ -503,11 +517,14 @@ export function SharedPage({ m }: { m: NotesModel }) {
               onKeyDownCapture={(event) => {
                 const action = matchNoteShortcut(event.nativeEvent, PLATFORM);
                 if (action === null || action === "leave" || action === "newNote") return;
+                // No links to other notes here: Ctrl+K is left to the command search (ADR 0059).
+                if (action === "link") return;
                 event.preventDefault();
                 event.stopPropagation();
                 editor.current?.format(action);
               }}
             />
+            {ready && <NoteOutline t={t} sections={editorSections(outline)} />}
           </div>
         </div>
         {id !== null && (

@@ -1557,6 +1557,45 @@ fn notes_move_between_private_and_shared() {
             crate::meta::NoteColor::Mint,
         )
         .unwrap();
+    // An attached file is not encrypted: a note naming one stays private.
+    let with_file = service
+        .create_with_text(
+            &scope,
+            "Attached",
+            &format!("[a.txt](files/{}/a.txt)", "0".repeat(32)),
+            crate::meta::NoteColor::Mint,
+        )
+        .unwrap();
+    assert!(matches!(
+        moves::move_to_shared(&service, &notes, &repo, &with_file),
+        Err(moves::MoveError::HasFiles)
+    ));
+    assert!(notes.list(&repo).unwrap().is_empty());
+    assert!(service.store().read_note(&scope, &with_file).is_ok());
+    service.delete(&scope, &with_file).unwrap();
+
+    // Nor is an image: it would stay unencrypted in the private folder, its link leading nowhere.
+    let image = format!("assets/{}.png", "0".repeat(64));
+    for text in [
+        format!("![a]({image})"),
+        format!("<img src=\"{image}\">"),
+        format!("![a](assets&#47;{}.png)", "0".repeat(64)),
+    ] {
+        let with_image = service
+            .create_with_text(&scope, "Picture", &text, crate::meta::NoteColor::Mint)
+            .unwrap();
+        assert!(matches!(
+            moves::move_to_shared(&service, &notes, &repo, &with_image),
+            Err(moves::MoveError::HasImages)
+        ));
+        assert!(notes.list(&repo).unwrap().is_empty());
+        assert_eq!(
+            service.store().read_note(&scope, &with_image).unwrap(),
+            text
+        );
+        service.delete(&scope, &with_image).unwrap();
+    }
+
     let moved = moves::move_to_shared(&service, &notes, &repo, &private).unwrap();
     assert!(!moved.source_kept);
     assert!(service.store().list_notes(&scope).unwrap().is_empty());

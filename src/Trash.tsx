@@ -15,6 +15,7 @@ import { relativeTime } from "./format";
 import { useT } from "./i18n";
 import { BackIcon, LockIcon } from "./icons";
 import type { SharedTrashRow } from "./sharedNotes";
+import { leavesPage } from "./shortcuts";
 
 export interface TrashProps {
   folders: readonly NoteFolder[];
@@ -55,7 +56,7 @@ export function Trash(props: TrashProps) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!leavesPage(event)) return;
       event.preventDefault();
       onBack();
     };

@@ -68,6 +68,10 @@ impl Places for FakeShell {
         self.call("forget");
         Ok(())
     }
+
+    fn forget_title(&self, _title: &str) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl Shell for FakeShell {

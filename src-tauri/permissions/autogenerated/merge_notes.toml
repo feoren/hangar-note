@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-merge-notes"
+description = "Enables the merge_notes command without any pre-configured scope."
+commands.allow = ["merge_notes"]
+
+[[permission]]
+identifier = "deny-merge-notes"
+description = "Denies the merge_notes command without any pre-configured scope."
+commands.deny = ["merge_notes"]

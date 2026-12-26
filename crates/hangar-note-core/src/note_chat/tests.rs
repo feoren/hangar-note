@@ -11,9 +11,11 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
+use super::ask::{AskInput, PrepareView, Preview};
 use super::*;
 use crate::channel::http::{self, WipingReader};
 use crate::channel::{self, proof, EndpointFile};
+use crate::note_ask::{Gathered, Passage, Source as NoteSource};
 use crate::test_support::TempDir;
 use crate::to_hangar::chat::{
     parse_catalog, parse_models, ChatModels, MAX_CATALOG_BYTES, MAX_MODELS, MAX_PROVIDERS,
@@ -1328,4 +1330,347 @@ fn a_provider_that_cannot_serve_a_note_offers_no_model() {
         list["models"][0]["target"] = "".into();
         assert_eq!(parsed(&list), Err(ChatError::Refused), "{state}");
     }
+}
+
+// Questions over all notes (ADR 0070): what is shown is what is sent.
+
+fn found_note(n: usize, id: &str, text: &str) -> NoteSource {
+    NoteSource {
+        n,
+        folder_key: "general".to_owned(),
+        path: None,
+        id: id.to_owned(),
+        title: format!("Note {id}"),
+        project: None,
+        archived: false,
+        passages: vec![Passage {
+            line: 0,
+            text: text.to_owned(),
+        }],
+        cut: false,
+        matched: Vec::new(),
+        version: "v".to_owned(),
+        stored_title: format!("Note {id}"),
+    }
+}
+
+fn input(model: &str) -> AskInput {
+    AskInput {
+        question: "When is the offer due?".to_owned(),
+        model: model.to_owned(),
+        target: format!("t-{model}"),
+        include_archive: false,
+    }
+}
+
+/// Prepares a question that found the two marker notes.
+fn prepared(chat: &NoteChat, mark: u64, model: &str) -> PrepareView {
+    chat.ask_prepare(
+        "hub",
+        chat.ticket("hub"),
+        mark,
+        &input(model),
+        |_, _| {
+            Ok::<_, ()>(Gathered {
+                sources: vec![
+                    found_note(1, "a", "marker-alpha is due Friday"),
+                    found_note(2, "b", "marker-beta is due Monday"),
+                ],
+                ..Gathered::default()
+            })
+        },
+        |_, _| true,
+    )
+    .unwrap()
+}
+
+fn preview(view: PrepareView) -> Preview {
+    match view {
+        PrepareView::Ready(preview) => *preview,
+        other => panic!("not ready: {other:?}"),
+    }
+}
+
+fn started(chat: &NoteChat, mark: u64, token: u64) -> StartView {
+    chat.ask_start("hub", chat.ticket("hub"), mark, token, None, |_, _| true)
+}
+
+/// The messages of the latest `chat/start`.
+fn sent_messages(fake: &Fake) -> Value {
+    fake.sent("/chat/start").pop().unwrap()["messages"].clone()
+}
+
+#[test]
+fn a_question_sends_exactly_what_was_shown() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let shown = preview(prepared(&chat, 1, "here"));
+    assert!(
+        fake.sent("/chat/start").is_empty(),
+        "preparing sends nothing"
+    );
+    assert!(!shown.cloud && !shown.network);
+    assert_eq!(shown.provider, "Ollama");
+    assert_eq!(started(&chat, 2, shown.token), StartView::Started);
+    assert_eq!(
+        sent_messages(&fake),
+        serde_json::to_value(&shown.messages).unwrap()
+    );
+    let content = shown.messages.last().unwrap().content.clone();
+    assert!(content.contains("marker-alpha") && content.contains("marker-beta"));
+    assert!(content.ends_with("When is the offer due?"), "{content}");
+}
+
+#[test]
+fn a_cloud_question_waits_for_consent_and_then_sends_the_same() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let shown = preview(prepared(&chat, 1, "cloud"));
+    assert!(shown.cloud);
+    let key = match started(&chat, 2, shown.token) {
+        StartView::Consent { key, .. } => key,
+        other => panic!("{other:?}"),
+    };
+    assert!(fake.sent("/chat/start").is_empty());
+    chat.consent("hub", &key).unwrap();
+    assert_eq!(started(&chat, 3, shown.token), StartView::Started);
+    assert_eq!(
+        sent_messages(&fake),
+        serde_json::to_value(&shown.messages).unwrap()
+    );
+}
+
+#[test]
+fn a_note_that_changed_after_the_preview_sends_nothing() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let shown = preview(prepared(&chat, 1, "here"));
+    let view = chat.ask_start(
+        "hub",
+        chat.ticket("hub"),
+        2,
+        shown.token,
+        None,
+        |source, _| source.id != "b",
+    );
+    assert_eq!(view, StartView::Changed);
+    assert!(fake.sent("/chat/start").is_empty());
+}
+
+#[test]
+fn a_left_out_note_is_not_sent_and_the_old_preview_is_gone() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let shown = preview(prepared(&chat, 1, "here"));
+    let less = chat.ask_exclude("hub", shown.token, &[2, 9]).unwrap();
+    assert_eq!(less.excluded, [2]);
+    assert_eq!(started(&chat, 2, shown.token), StartView::Changed);
+    assert!(fake.sent("/chat/start").is_empty());
+    // Left out, it may have changed: it is not looked at.
+    let view = chat.ask_start(
+        "hub",
+        chat.ticket("hub"),
+        3,
+        less.token,
+        None,
+        |source, _| source.id != "b",
+    );
+    assert_eq!(view, StartView::Started);
+    let sent = sent_messages(&fake);
+    assert_eq!(sent, serde_json::to_value(&less.messages).unwrap());
+    assert!(!sent.to_string().contains("marker-beta"));
+    assert!(!sent.to_string().contains("Note b"));
+}
+
+#[test]
+fn nothing_included_sends_nothing() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let shown = preview(prepared(&chat, 1, "here"));
+    let none = chat.ask_exclude("hub", shown.token, &[1, 2]).unwrap();
+    assert!(matches!(
+        started(&chat, 2, none.token),
+        StartView::Unavailable { .. }
+    ));
+    assert!(fake.sent("/chat/start").is_empty());
+}
+
+#[test]
+fn nothing_found_asks_no_model() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let view = chat
+        .ask_prepare(
+            "hub",
+            chat.ticket("hub"),
+            1,
+            &input("here"),
+            |_, _| Ok::<_, ()>(Gathered::default()),
+            |_, _| true,
+        )
+        .unwrap();
+    assert!(matches!(view, PrepareView::Nothing { partial: false }));
+    assert!(fake.sent("/chat/start").is_empty());
+}
+
+/// Asks and lets the answer finish.
+fn answered(fake: &Fake, chat: &NoteChat, mark: u64, model: &str, answer: &str) {
+    let shown = preview(prepared(chat, mark, model));
+    let view = started(chat, mark + 1, shown.token);
+    if let StartView::Consent { key, .. } = view {
+        chat.consent("hub", &key).unwrap();
+        assert_eq!(started(chat, mark + 2, shown.token), StartView::Started);
+        fake.piece("1", answer, Some("finished"));
+        assert_eq!(done(chat.next("hub", mark + 2)).1, answer.trim());
+    } else {
+        fake.piece("1", answer, Some("finished"));
+        assert_eq!(done(chat.next("hub", mark + 1)).1, answer.trim());
+    }
+}
+
+#[test]
+fn a_follow_up_shows_the_earlier_turn_and_only_for_the_same_destination() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    answered(&fake, &chat, 1, "here", "earlier-answer [1] <note>");
+    let next = preview(prepared(&chat, 10, "here"));
+    assert_eq!(next.turns, 1);
+    let history = serde_json::to_string(&next.messages).unwrap();
+    assert!(history.contains("earlier-answer  <note>"), "{history}");
+    // A note of that turn left out: the turn may quote it and stays here.
+    let less = chat.ask_exclude("hub", next.token, &[1]).unwrap();
+    assert_eq!(less.turns, 0);
+    assert!(!serde_json::to_string(&less.messages)
+        .unwrap()
+        .contains("earlier-answer"));
+    // Another destination gets no history.
+    let away = preview(prepared(&chat, 20, "cloud"));
+    assert_eq!(away.turns, 0);
+    // A turn whose note changed is left out.
+    let stale = chat
+        .ask_prepare(
+            "hub",
+            chat.ticket("hub"),
+            30,
+            &input("here"),
+            |_, _| {
+                Ok::<_, ()>(Gathered {
+                    sources: vec![found_note(1, "c", "other")],
+                    ..Gathered::default()
+                })
+            },
+            |_, _| false,
+        )
+        .unwrap();
+    assert_eq!(preview(stale).turns, 0);
+}
+
+#[test]
+fn a_reset_and_a_gone_window_forget_the_question() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    answered(&fake, &chat, 1, "here", "earlier-answer");
+    chat.ask_reset("hub");
+    assert_eq!(preview(prepared(&chat, 10, "here")).turns, 0);
+    let shown = preview(prepared(&chat, 11, "here"));
+    assert!(chat.close("hub").is_none());
+    assert_eq!(started(&chat, 1, shown.token), StartView::Changed);
+}
+
+#[test]
+fn a_model_that_moved_after_the_preview_gets_nothing() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let shown = preview(prepared(&chat, 1, "here"));
+    lock(&fake.state).models = models(&[model("here", "local", true)]);
+    assert!(matches!(
+        started(&chat, 2, shown.token),
+        StartView::Consent { .. } | StartView::ModelChanged
+    ));
+    assert!(fake.sent("/chat/start").is_empty());
+}
+
+/// Prepares with the given notes found and every note still as it was.
+fn prepared_with(chat: &NoteChat, mark: u64, ids: &[&str]) -> Preview {
+    let view = chat
+        .ask_prepare(
+            "hub",
+            chat.ticket("hub"),
+            mark,
+            &input("here"),
+            |_, _| {
+                Ok::<_, ()>(Gathered {
+                    sources: ids
+                        .iter()
+                        .enumerate()
+                        .map(|(i, id)| found_note(i + 1, id, "marker"))
+                        .collect(),
+                    ..Gathered::default()
+                })
+            },
+            |_, _| true,
+        )
+        .unwrap();
+    preview(view)
+}
+
+fn answer(fake: &Fake, chat: &NoteChat, mark: u64, token: u64, text: &str) {
+    assert_eq!(started(chat, mark, token), StartView::Started);
+    fake.piece("1", text, Some("finished"));
+    assert_eq!(done(chat.next("hub", mark)).1, text);
+}
+
+#[test]
+fn a_later_turn_carries_the_notes_of_the_turns_it_was_sent_with() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let first = prepared_with(&chat, 1, &["a"]);
+    answer(&fake, &chat, 2, first.token, "first-answer");
+    let second = prepared_with(&chat, 3, &["c"]);
+    assert_eq!(second.turns, 1);
+    answer(&fake, &chat, 4, second.token, "second-answer");
+    // Note a changed: the second turn was answered with the first one's text along.
+    let view = chat
+        .ask_prepare(
+            "hub",
+            chat.ticket("hub"),
+            5,
+            &input("here"),
+            |_, _| {
+                Ok::<_, ()>(Gathered {
+                    sources: vec![found_note(1, "d", "marker")],
+                    ..Gathered::default()
+                })
+            },
+            |source, _| source.id != "a",
+        )
+        .unwrap();
+    assert_eq!(preview(view).turns, 0);
+    // Left out now, it takes both turns along.
+    let third = prepared_with(&chat, 6, &["a", "e"]);
+    assert_eq!(third.turns, 2);
+    let less = chat.ask_exclude("hub", third.token, &[1]).unwrap();
+    assert_eq!(less.turns, 0);
+}
+
+#[test]
+fn a_reset_during_an_answer_remembers_nothing_of_it() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let shown = prepared_with(&chat, 1, &["a"]);
+    assert_eq!(started(&chat, 2, shown.token), StartView::Started);
+    chat.ask_reset("hub");
+    fake.piece("1", "late-answer", Some("finished"));
+    chat.next("hub", 2);
+    assert_eq!(prepared_with(&chat, 3, &["a"]).turns, 0);
+}
+
+#[test]
+fn a_preview_is_sent_once() {
+    let fake = Fake::new();
+    let chat = fake.chat();
+    let shown = prepared_with(&chat, 1, &["a"]);
+    answer(&fake, &chat, 2, shown.token, "ok");
+    assert_eq!(started(&chat, 3, shown.token), StartView::Changed);
+    assert_eq!(fake.sent("/chat/start").len(), 1);
 }

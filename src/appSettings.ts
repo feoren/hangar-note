@@ -12,6 +12,8 @@ import {
   type Settings,
   type SettingsView,
   type ClipboardNoteShortcutView,
+  type ScreenClipShortcutView,
+  type InboxShortcutView,
   type QuickSearchShortcutView,
   type ShortcutView,
   type ThemeSetting,
@@ -19,6 +21,7 @@ import {
 } from "./api";
 import { accentOf, appearancePair, applyAppearance } from "./appearance";
 import type { Theme } from "./colors";
+import { applyDensity, densityOf } from "./density";
 import { DEFAULT_LOOK, lookOf, type Look } from "./looks";
 import {
   createTranslator,
@@ -51,9 +54,11 @@ export function trayLabels(t: Translate): TrayLabels {
     allNotes: t("tray.allNotes"),
     newNote: t("tray.newNote"),
     today: t("tray.today"),
+    screenClip: t("screenClip.menu"),
     showAll: t("tray.showAll"),
     arrange: t("tray.arrange"),
     deskSets: t("sets.title"),
+    inbox: t("inbox.tray"),
     quit: t("tray.quit"),
     tooltip: t("app.name"),
     untitled: t("notes.untitled"),
@@ -78,12 +83,17 @@ export function settingsWith(view: Settings, look: Look, change: Partial<Setting
     ...(view.noteFont === undefined ? {} : { noteFont: view.noteFont }),
     ...(view.openStickies === undefined ? {} : { openStickies: view.openStickies }),
     ...(view.listLines === undefined ? {} : { listLines: view.listLines }),
+    ...(view.linkHints === undefined ? {} : { linkHints: view.linkHints }),
+    ...(view.listPictures === undefined ? {} : { listPictures: view.listPictures }),
     ...(view.noteTint === undefined ? {} : { noteTint: view.noteTint }),
+    ...(view.density === undefined ? {} : { density: view.density }),
     ...(view.reminders === undefined ? {} : { reminders: view.reminders }),
     ...(view.reminderTime === undefined ? {} : { reminderTime: view.reminderTime }),
     ...(view.lightAppearance === undefined ? {} : { lightAppearance: view.lightAppearance }),
     ...(view.darkAppearance === undefined ? {} : { darkAppearance: view.darkAppearance }),
     ...(view.accent === undefined ? {} : { accent: view.accent }),
+    // Without it the backend would take the introduction as over.
+    ...(view.intro === undefined ? {} : { intro: view.intro }),
     ...change,
   };
 }
@@ -117,7 +127,14 @@ export interface AppSettings<View extends AnySettingsView = SettingsView> {
   applySaved: (saved: Settings) => void;
   applyAutostart: (enabled: boolean) => void;
   /** A key combination for the whole system as the backend stored and registered it. */
-  applyShortcut: (view: ShortcutView | QuickSearchShortcutView | ClipboardNoteShortcutView) => void;
+  applyShortcut: (
+    view:
+      | ShortcutView
+      | QuickSearchShortcutView
+      | ClipboardNoteShortcutView
+      | ScreenClipShortcutView
+      | InboxShortcutView,
+  ) => void;
   /** The automatic update check as the backend stored it. */
   applyUpdateChecks: (enabled: boolean) => void;
   /** Keeping earlier versions as the backend stored it (ADR 0019). */
@@ -209,6 +226,12 @@ export function useAppSettings(): AppSettings<AnySettingsView> {
     applyAppearance(appearance, accent);
   }, [appearance, accent]);
 
+  // Only the notes area has the list and the sidebar, and only its view holds the choice.
+  const density = densityOf(settings && "density" in settings ? settings.density : undefined);
+  useLayoutEffect(() => {
+    applyDensity(density);
+  }, [density]);
+
   useEffect(() => {
     document.documentElement.lang = language;
     // Every window asks; while the notes area exists, the backend answers a sticky note
@@ -224,7 +247,14 @@ export function useAppSettings(): AppSettings<AnySettingsView> {
   }, []);
 
   const applyShortcut = useCallback(
-    (view: ShortcutView | QuickSearchShortcutView | ClipboardNoteShortcutView) => {
+    (
+      view:
+        | ShortcutView
+        | QuickSearchShortcutView
+        | ClipboardNoteShortcutView
+        | ScreenClipShortcutView
+        | InboxShortcutView,
+    ) => {
       setSettingsState((current) => (current ? { ...current, ...view } : current));
     },
     [],

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { LinkTarget } from "./api";
+import { forEachLine, noteExcerpt } from "./noteText";
+import { splitParts } from "./splitText";
 import {
   backlinkPlaces,
   linkable,
@@ -319,5 +321,18 @@ describe("the cursor after a click that follows a link (ADR 0016)", () => {
 
   it("stays where the person moved it meanwhile", () => {
     expect(restoreAfterFollow(3, 17, 18, same)).toBeNull();
+  });
+});
+
+describe("three backticks around words in a line", () => {
+  it("open no code block for links, tasks, splitting and repeating", () => {
+    const inline = "```npm i```";
+    expect(textLinks(`${inline}\n[[Trip]]`).map((link) => link.target)).toEqual(["Trip"]);
+    const lines: string[] = [];
+    forEachLine(`${inline}\nnext`, (line) => lines.push(line));
+    expect(lines).toEqual([inline, "next"]);
+    const text = `${inline}\n## Trip\npack`;
+    expect(splitParts(text, text.length, text.length)?.title).toBe("Trip");
+    expect(noteExcerpt(`${inline}\nnext`, "x")).toContain("npm i");
   });
 });

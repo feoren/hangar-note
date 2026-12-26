@@ -185,6 +185,309 @@ const uiText = (key, values = {}) =>
   );
 
 /**
+ * The command search (ADR 0059) over an open note, opened with Ctrl+K; `type`: a UI text whose
+ * first word is typed into it (the first of several separated by commas).
+ */
+function paletteScene({ name, look = "hangar", width, type }) {
+  const typed = type === undefined ? null : uiText(type).split(",")[0];
+  return {
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    ...(width === undefined ? {} : { width, boot: count(".note-row, .card-open", 7) }),
+    maxBytes: 300 * KB,
+    look,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Release checklist"),
+      {
+        run: `(() => {
+          const target = ${DOC}.querySelector(".note-editor .cm-content");
+          target.focus();
+          target.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
+          return true;
+        })()`,
+        ready: shows(".command-palette[open] .command-row"),
+      },
+      ...(typed === null
+        ? []
+        : [
+            {
+              run: `(() => {
+                const field = ${DOC}.querySelector(".command-field input");
+                const view = field.ownerDocument.defaultView;
+                Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(typed)});
+                field.dispatchEvent(new view.Event("input", { bubbles: true }));
+                return true;
+              })()`,
+              ready: `${DOC}.querySelector(".command-field input").value === ${JSON.stringify(typed)}`,
+            },
+          ]),
+    ],
+  };
+}
+
+/**
+ * The list's groups and saved searches (ADR 0061): `menu` opens the order's menu, `type` searches,
+ * `save` then asks for the search's name.
+ */
+function listScene({ name, look = "hangar", width, menu = false, type, save = false }) {
+  // In a narrower window the sidebar may be a closed drawer.
+  const drawer = width !== undefined;
+  const rows = count(".note-row, .card-open", 3);
+  return {
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    ...(width === undefined ? {} : { width, boot: count(".note-row", 7) }),
+    maxBytes: 300 * KB,
+    look,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...(drawer ? [] : [{ ready: shows(".nav-item", "Open tasks") }]),
+      ...(menu
+        ? [{ run: click(".list-sort"), ready: count(".popup-menu [role='menuitemradio']", 2) }]
+        : []),
+      ...(type === undefined
+        ? []
+        : [
+            {
+              run: `(() => {
+                const field = ${DOC}.querySelector(".search input");
+                const view = field.ownerDocument.defaultView;
+                field.focus();
+                Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(type)});
+                field.dispatchEvent(new view.Event("input", { bubbles: true }));
+                return true;
+              })()`,
+              ready: `(${shows(".search-save", "")} && ${rows.replace("3", "1")})`,
+            },
+          ]),
+      ...(save ? [{ run: click(".search-save"), ready: shows(".save-search") }] : []),
+    ],
+  };
+}
+
+/**
+ * Text snippets, clean up and "show again later" (ADR 0072 to 0074): each view in both looks, wide
+ * and at 420 px.
+ */
+function toolsScenes() {
+  const rows = count(".note-row, .card-open", 4);
+  const drawer = (narrow, ready) =>
+    narrow
+      ? [{ run: click(`button[aria-label="${uiText("nav.show")}"]`), ready: shows(ready) }]
+      : [];
+  const palette = (label, ready) => [
+    {
+      run: `(() => {
+        ${DOC}.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
+        return true;
+      })()`,
+      ready: shows(".command-palette[open] .command-row"),
+    },
+    { run: click(".command-palette[open] .command-row", uiText(label)), ready },
+  ];
+  const views = {
+    list: () => [{ ready: shows(".note-row-later") }],
+    later: (narrow) => [
+      ...drawer(narrow, '[data-focus-id="later"]'),
+      { run: click('[data-focus-id="later"]'), ready: count(".later-row", 2) },
+    ],
+    dialog: () => [
+      {
+        run: `(() => {
+          const row = ${DOC}.querySelector(".note-row, .card-open");
+          const box = row.getBoundingClientRect();
+          row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left + 40, clientY: box.top + 10 }));
+          return true;
+        })()`,
+        ready: shows(".popup-menu [role='menuitem']", uiText("snooze.menu")),
+      },
+      {
+        run: click(".popup-menu [role='menuitem']", uiText("snooze.menu")),
+        ready: shows(".snooze-dialog[open]"),
+      },
+    ],
+    cleanup: () => [
+      ...palette("cleanup.menu", count(".cleanup-row", 6)),
+      {
+        run: `(() => {
+          const boxes = ${DOC}.querySelectorAll(".cleanup-row input");
+          boxes[0].click();
+          boxes[1].click();
+          return true;
+        })()`,
+        ready: shows(".cleanup-actions"),
+      },
+    ],
+    settings: () => [
+      ...palette("snippets.manage", count(".snippet-row", 3)),
+      {
+        run: `(() => {
+          ${DOC}.querySelector(".snippets").scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: "true",
+      },
+    ],
+    compare: () => [
+      ...palette("cleanup.menu", count(".cleanup-row", 6)),
+      {
+        run: `(() => {
+          const details = ${DOC}.querySelector(".cleanup-compare");
+          details.querySelector("summary").click();
+          details.scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: shows(".cleanup-compare[open] pre"),
+      },
+    ],
+    form: () => [
+      ...palette("snippets.manage", count(".snippet-row", 3)),
+      {
+        run: `(() => {
+          ${DOC}.querySelectorAll(".snippet-row button")[0].click();
+          return true;
+        })()`,
+        ready: shows(".snippet-form"),
+      },
+      {
+        run: `(() => {
+          ${DOC}.querySelector(".snippet-form").scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: "true",
+      },
+    ],
+    type: () => [
+      ...openNote("Release checklist"),
+      {
+        run: `(() => {
+          const content = ${DOC}.querySelector(".note-body .cm-content");
+          content.focus();
+          content.dispatchEvent(new KeyboardEvent("keydown", { key: "End", code: "End", keyCode: 35, ctrlKey: true, bubbles: true, cancelable: true }));
+          ${DOC}.execCommand("insertParagraph");
+          ${DOC}.execCommand("insertParagraph");
+          ${DOC}.execCommand("insertText", false, ";g");
+          return true;
+        })()`,
+        ready: count(".cm-tooltip-autocomplete li", 2),
+      },
+    ],
+  };
+  return Object.entries(views).flatMap(([view, steps]) =>
+    ["hangar", "paper"].flatMap((look) =>
+      [false, true].map((narrow) => {
+        const name = `tools-${view}-${look}${narrow ? "-narrow" : ""}`;
+        return {
+          name,
+          file: `hangar-note-${name}`,
+          check: true,
+          ...(narrow ? { width: 420, boot: rows } : {}),
+          maxBytes: 600 * KB,
+          look,
+          steps: [{ ready: rows }, ...steps(narrow)],
+        };
+      }),
+    ),
+  );
+}
+
+/** The name of the scene of a view: its place "day" is the view "today". */
+const viewName = (place) => (place === "day" ? "today" : place);
+
+/** "Today" or the calendar (ADR 0062), in a window of `width` with the sidebar as a drawer. */
+function dayScene({ name, place, look = "hangar", width }) {
+  const open = {
+    run: click(`[data-focus-id="${place}"]`),
+    ready: place === "day" ? count(".day-note", 5) : count(".cal-task, .cal-dot", 6),
+  };
+  return {
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    ...(width === undefined ? {} : { width, boot: count(".note-row, .card-open", 7) }),
+    maxBytes: 400 * KB,
+    look,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...(width === undefined
+        ? []
+        : [
+            {
+              run: click(`button[aria-label="${uiText("nav.show")}"]`),
+              ready: shows(`[data-focus-id="${place}"]`),
+            },
+          ]),
+      open,
+      { run: BLUR, ready: "true" },
+    ],
+  };
+}
+
+/**
+ * "Ask your notes" (ADR 0070): the empty page, the passages before they are sent ("review"), the
+ * answer, nothing found and Hangar gone. In a narrow window the sidebar is a drawer.
+ */
+function askScene(state, width) {
+  const drawer = width !== undefined;
+  const name = `ask-${state}${drawer ? `-${width}` : ""}`;
+  const answer = {
+    review: ".ask-card .ask-sources",
+    many: ".ask-card .ask-sources",
+    message: ".ask-card .ask-sources",
+    answer: ".ask-others, .ask-turn > .ask-sources",
+  };
+  const ready = { ...answer, nothing: ".ask-card", error: ".ask-card button" }[state];
+  return {
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    ...(drawer ? { width, boot: count(".note-row, .card-open", 7) } : {}),
+    maxBytes: 400 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...(drawer
+        ? [
+            {
+              run: click(`button[aria-label="${uiText("nav.show")}"]`),
+              ready: shows('[data-focus-id="ask"]'),
+            },
+          ]
+        : []),
+      { run: click('[data-focus-id="ask"]'), ready: shows(".ask-page .chat-model-name") },
+      ...(state === "empty"
+        ? []
+        : [
+            {
+              run: `(() => {
+                const input = ${DOC}.querySelector(".ask-page .chat-input");
+                const win = input.ownerDocument.defaultView;
+                const set = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, "value").set;
+                set.call(input, "Bis wann muss das Angebot raus?");
+                input.dispatchEvent(new win.Event("input", { bubbles: true }));
+                return true;
+              })()`,
+              ready: `(!${DOC}.querySelector(".ask-page .chat-send").disabled)`,
+            },
+            { run: click(".ask-page .chat-send"), ready: shows(ready) },
+            ...(state === "message"
+              ? [
+                  {
+                    run: click(".ask-actions .primary-button"),
+                    ready: shows(".ask-actions .ask-problem"),
+                  },
+                ]
+              : []),
+          ]),
+      { run: BLUR, ready: "true" },
+    ],
+  };
+}
+
+/**
  * File > "Import notes ..." (ADR 0029), up to the preview of the folder the mock "chose", or
  * File > "Import from Sticky Notes ..." (ADR 0031), up to the preview of the mock's notes.
  */
@@ -379,41 +682,43 @@ function chatScenes() {
  * Check scenes of the search in a note (editorFind.ts): opened with its key, words typed, `next`
  * times on; `replace` opens the second row too.
  */
-function findScenes() {
-  const field = (index) => `${DOC}.querySelectorAll(".cm-find input")[${index}]`;
-  const fill = (index, text) => ({
+// The search in a note: its fields, and the steps that open and fill them.
+const findField = (index) => `${DOC}.querySelectorAll(".cm-find input")[${index}]`;
+const fillFind = (index, text) => ({
+  run: `(() => {
+    const field = ${findField(index)};
+    field.focus();
+    field.value = ${JSON.stringify(text)};
+    field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true }));
+    return true;
+  })()`,
+  ready: `(${findField(index)}.value === ${JSON.stringify(text)})`,
+});
+const searchNote = (words, { replace = null, next = 0 } = {}) => [
+  {
     run: `(() => {
-      const field = ${field(index)};
-      field.focus();
-      field.value = ${JSON.stringify(text)};
-      field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true }));
+      const content = ${DOC}.querySelector(".cm-content");
+      const win = content.ownerDocument.defaultView;
+      content.focus();
+      const init = { bubbles: true, cancelable: true, ctrlKey: true };
+      content.dispatchEvent(new win.KeyboardEvent("keydown", ${
+        replace === null
+          ? '{ key: "f", code: "KeyF", ...init }'
+          : '{ key: "h", code: "KeyH", ...init }'
+      }));
       return true;
     })()`,
-    ready: `(${field(index)}.value === ${JSON.stringify(text)})`,
-  });
-  const search = (words, { replace = null, next = 0 } = {}) => [
-    {
-      run: `(() => {
-        const content = ${DOC}.querySelector(".cm-content");
-        const win = content.ownerDocument.defaultView;
-        content.focus();
-        const init = { bubbles: true, cancelable: true, ctrlKey: true };
-        content.dispatchEvent(new win.KeyboardEvent("keydown", ${
-          replace === null
-            ? '{ key: "f", code: "KeyF", ...init }'
-            : '{ key: "h", code: "KeyH", ...init }'
-        }));
-        return true;
-      })()`,
-      ready: shows(".cm-find"),
-    },
-    ...(replace === null ? [] : [fill(1, replace)]),
-    fill(0, words),
-    ...Array(next).fill({
-      run: click(`.cm-find button[aria-label="${uiText("find.next")}"]`),
-      ready: "true",
-    }),
-  ];
+    ready: shows(".cm-find"),
+  },
+  ...(replace === null ? [] : [fillFind(1, replace)]),
+  fillFind(0, words),
+  ...Array(next).fill({
+    run: click(`.cm-find button[aria-label="${uiText("find.next")}"]`),
+    ready: "true",
+  }),
+];
+
+function findScenes() {
   // Pasted after the text; the last line alone holds the words, far below what is in sight.
   const long = {
     run: `(() => {
@@ -437,8 +742,8 @@ function findScenes() {
   })()`;
   const farOff = (words) => [
     long,
-    ...search(words).slice(0, -1),
-    { ...fill(0, words), ready: inSight },
+    ...searchNote(words).slice(0, -1),
+    { ...fillFind(0, words), ready: inSight },
   ];
   const base = { maxBytes: 600 * KB, look: "hangar", check: true };
   const hub = (name, title, steps, more = {}) => ({
@@ -459,27 +764,35 @@ function findScenes() {
   });
   const locked = { page: "sticky.html?window=locked-note-0", boot: shows(".cm-content", "Router") };
   return [
-    hub("find", "Weekly sync", search("the", { next: 1 })),
+    hub("find", "Weekly sync", searchNote("the", { next: 1 })),
     // In the README and the guide, so without `check`.
-    hub("find-replace", "Release checklist", search("release", { replace: "launch", next: 1 }), {
-      check: false,
-      maxBytes: 300 * KB,
-      zoom: 1.3,
-    }),
-    hub("find-marks", "Shell snippets", search("`git")),
-    hub("find-phone", "Weekly sync", search("the", { replace: "a" }), {
+    hub(
+      "find-replace",
+      "Release checklist",
+      searchNote("release", { replace: "launch", next: 1 }),
+      {
+        check: false,
+        maxBytes: 300 * KB,
+        zoom: 1.3,
+      },
+    ),
+    hub("find-marks", "Shell snippets", searchNote("`git")),
+    hub("find-phone", "Weekly sync", searchNote("the", { replace: "a" }), {
       width: 420,
       boot: count(".note-row", 7),
     }),
     hub("find-long", "Weekly sync", farOff("**needle")),
     sticky("find-sticky-long", farOff("needle")),
-    sticky("find-sticky", search("the", { next: 1 })),
-    sticky("find-sticky-replace", search("the", { replace: "a" })),
-    sticky("find-sticky-none", search("mountain")),
-    sticky("find-sticky-200", [resizeSticky(200, 160), ...search("the", { next: 1 })]),
-    sticky("find-sticky-200-replace", [resizeSticky(200, 160), ...search("the", { replace: "a" })]),
-    sticky("find-sticky-numbers", search("the"), { storage: { [LINE_NUMBERS_KEY]: "1" } }),
-    sticky("locked-sticky-open-find", search("the", { next: 1 }), locked),
+    sticky("find-sticky", searchNote("the", { next: 1 })),
+    sticky("find-sticky-replace", searchNote("the", { replace: "a" })),
+    sticky("find-sticky-none", searchNote("mountain")),
+    sticky("find-sticky-200", [resizeSticky(200, 160), ...searchNote("the", { next: 1 })]),
+    sticky("find-sticky-200-replace", [
+      resizeSticky(200, 160),
+      ...searchNote("the", { replace: "a" }),
+    ]),
+    sticky("find-sticky-numbers", searchNote("the"), { storage: { [LINE_NUMBERS_KEY]: "1" } }),
+    sticky("locked-sticky-open-find", searchNote("the", { next: 1 }), locked),
   ];
 }
 
@@ -557,6 +870,163 @@ function tintScenes() {
   };
   const numbers = scene("settings-numbers", [...settings, toEnd, toEnd]);
   return [...paper, ...tinted, numbers];
+}
+
+/** Check scenes of the tables and the "/" menu (ADR 0060), with a note pasted for them. */
+function tableScenes() {
+  const content = `${DOC}.querySelector(".cm-content")`;
+  const paste = (text) => ({
+    run: `(() => {
+      const content = ${content};
+      const win = content.ownerDocument.defaultView;
+      content.focus();
+      win.getSelection().selectAllChildren(content);
+      content.dispatchEvent(new win.KeyboardEvent("keydown", { key: "a", code: "KeyA", keyCode: 65, ctrlKey: true, bubbles: true, cancelable: true }));
+      const data = new win.DataTransfer();
+      data.setData("text/plain", ${JSON.stringify(text)});
+      content.dispatchEvent(new win.ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      return true;
+    })()`,
+    ready: `(${content}.textContent.includes("Sam"))`,
+  });
+  const note = [
+    "# Packing list",
+    "",
+    "| Item | Who | Note |",
+    "|---|---|--:|",
+    "| Tent 🏕️ | Sam | 1 |",
+    "| 寝袋 | Kim | 2 |",
+    "| Stove \\| gas | Alex | 12 |",
+    "",
+    "",
+  ].join("\n");
+  // The cursor into the last cell of the table, then one Tab back and forth, which aligns it.
+  const inTable = {
+    run: `(() => {
+      const content = ${content};
+      const win = content.ownerDocument.defaultView;
+      const line = [...content.querySelectorAll(".cm-table-line")].at(-1);
+      const first = content.ownerDocument.createTreeWalker(line, 4).nextNode();
+      win.getSelection().collapse(first, Math.min(3, first.length));
+      return new Promise((resolve) => setTimeout(() => {
+        const init = { key: "Tab", code: "Tab", keyCode: 9, bubbles: true, cancelable: true };
+        content.dispatchEvent(new win.KeyboardEvent("keydown", init));
+        resolve(true);
+      }, 400));
+    })()`,
+    ready: shows(".cm-table-bar:not([hidden])"),
+  };
+  const type = (text, ready) => ({
+    run: `(() => {
+      const content = ${content};
+      return new Promise((resolve) => setTimeout(() => {
+        content.ownerDocument.execCommand("insertText", false, ${JSON.stringify(text)});
+        resolve(true);
+      }, 300));
+    })()`,
+    ready,
+  });
+  const menu = shows(".cm-tooltip-autocomplete li");
+  // A word selected, so the floating formatting bar stands there with all its buttons.
+  const select = {
+    run: `(() => {
+      const content = ${content};
+      const win = content.ownerDocument.defaultView;
+      const line = [...content.querySelectorAll(".cm-line")].at(-1);
+      const text = content.ownerDocument.createTreeWalker(line, 4).nextNode();
+      win.getSelection().setBaseAndExtent(text, 0, text, 3);
+      return true;
+    })()`,
+    ready: shows('.cm-format-bar:not([hidden]) [data-format="table"]'),
+  };
+  const states = {
+    table: [paste(note), inTable],
+    "slash-menu": [paste(`${note}Sam `), type("/", menu)],
+    "slash-filter": [paste(`${note}Sam `), type("/ta", menu)],
+    "format-eight": [paste(`${note}Sam brings the tent and the stove.`), select],
+  };
+  const sticky = Object.entries(states).flatMap(([state, steps]) =>
+    [
+      ["", []],
+      ["-240", [resizeSticky(240, 320)]],
+      ["-200", [resizeSticky(200, 300)]],
+    ].map(([suffix, size]) => ({
+      name: `${state}-sticky${suffix}`,
+      file: `hangar-note-${state}-sticky${suffix}`,
+      page: "sticky.html",
+      boot: STICKY_BOOT,
+      look: "hangar",
+      check: true,
+      maxBytes: 600 * KB,
+      steps: [...size, ...steps],
+    })),
+  );
+  const preview = {
+    run: click(`button[aria-label="${uiText("notes.preview")}"]`),
+    ready: shows(".note-preview table"),
+  };
+  const hub = Object.entries({ ...states, "table-preview": [paste(note), preview] }).map(
+    ([state, steps]) => ({
+      name: `${state}-hub`,
+      file: `hangar-note-${state}-hub`,
+      look: "hangar",
+      check: true,
+      maxBytes: 600 * KB,
+      steps: [{ ready: count(".note-row, .card-open", 7) }, ...openNote("Weekly sync"), ...steps],
+    }),
+  );
+  // An AI proposal over a table (ADR 0050): struck and new rows have to stand where they go, in
+  // the columns of the others. The made-up answer changes one row in the middle and adds one.
+  const rows = [
+    "| Item | Who |",
+    "|---|---|",
+    "| Tent | Sam |",
+    "| Stove | Kim |",
+    "| Lamp | Al |",
+  ];
+  const columnsStand = `(() => {
+    const rows = [...${DOC}.querySelector(".cm-table-block").children].filter(
+      (row) => !row.classList.contains("cm-table-folded"),
+    );
+    const lefts = rows.map((row) =>
+      [...row.querySelectorAll(".cm-table-cell")]
+        .map((cell) => Math.round(cell.getBoundingClientRect().left))
+        .join(),
+    );
+    const tops = rows.map((row) => row.getBoundingClientRect().top);
+    const kinds = rows.map((row) =>
+      row.classList.contains("cm-ai-removed") ? "-" : row.classList.contains("cm-ai-row") ? "+" : "=",
+    );
+    return kinds.join("") === "==-++=" &&
+      tops.every((top, at) => at === 0 || top > tops[at - 1]) &&
+      new Set(lefts).size === 1;
+  })()`;
+  const proposal = {
+    name: "chat-table-hub",
+    file: "hangar-note-chat-table-hub",
+    look: "hangar",
+    check: true,
+    maxBytes: 600 * KB,
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Weekly sync"),
+      paste(["# Packing list", "", ...rows].join("\n")),
+      ...askChat(columnsStand),
+    ],
+  };
+  const stickyProposal = {
+    ...proposal,
+    name: "chat-table-sticky",
+    file: "hangar-note-chat-table-sticky",
+    page: "sticky.html",
+    boot: STICKY_BOOT,
+    steps: [
+      resizeSticky(320, 420),
+      paste(["# Packing list", "", ...rows].join("\n")),
+      ...askChat(columnsStand),
+    ],
+  };
+  return [...sticky, ...hub, proposal, stickyProposal];
 }
 
 /** Check scenes of the locked notes (ADR 0053, lockedMock.ts reads their names). */
@@ -720,16 +1190,302 @@ function lockedScenes() {
         ? [press("sharedNotes.unlockButton", shows(".locked-cover", uiText("locked.helloHint")))]
         : [],
   }));
+  // More text than the window shows: typed at its end, only the text scrolls, the header with its
+  // lock and its close button stays, and the cursor is in sight.
+  const typedAtEnd = {
+    run: `(() => {
+      const doc = ${DOC};
+      const text = doc.querySelector(".cm-content");
+      text.focus();
+      doc.getSelection().selectAllChildren(text);
+      doc.getSelection().collapseToEnd();
+      return doc.execCommand("insertText", false, "The end.");
+    })()`,
+    ready: `(() => {
+      const doc = ${DOC};
+      const box = (selector) => doc.querySelector(selector)?.getBoundingClientRect();
+      const [head, text] = [".note-head", ".cm-scroller"].map(box);
+      const cursor = doc.getSelection().getRangeAt(0).getClientRects()[0];
+      return Boolean(
+        head && text && cursor && head.top === 0 && text.bottom <= doc.documentElement.clientHeight &&
+          cursor.top >= text.top && cursor.bottom <= text.bottom + 1,
+      );
+    })()`,
+  };
+  const long = [
+    [200, 200, "hangar", ""],
+    [320, 160, "hangar", ""],
+    [240, 200, "paper", ""],
+    [200, 160, "hangar", "-failed"],
+    [200, 160, "hangar", "-older"],
+  ].map(([width, height, look, notice]) => ({
+    ...stickies[1],
+    name: `locked-sticky-open-long-${width}${notice}`,
+    file: `hangar-note-locked-sticky-open-long-${width}${notice}`,
+    look,
+    steps: [
+      resizeSticky(width, height),
+      // An older state is read-only.
+      ...(notice === "-older" ? [] : [typedAtEnd]),
+      ...(notice === "" ? [] : [{ ready: shows(".note-message") }]),
+    ],
+  }));
   return [
     ...hub,
     ...phone,
     ...stickies,
-    ...[[200, 160]].map(([width, height]) => ({
-      ...stickies[0],
-      name: `locked-sticky-${width}`,
-      file: `hangar-note-locked-sticky-${width}`,
-      steps: [resizeSticky(width, height)],
-    })),
+    ...long,
+    // The smallest window shows the words and the button without scrolling, whatever it says.
+    ...stickies
+      .filter((each) => each.name !== "locked-sticky-open")
+      .map((each) => {
+        const name = each === stickies[0] ? "locked-sticky-200" : `${each.name}-narrow`;
+        const fits = `(() => {
+          const cover = ${DOC}.querySelector(".locked-cover");
+          return cover.scrollHeight <= cover.clientHeight && cover.scrollWidth <= cover.clientWidth;
+        })()`;
+        return {
+          ...each,
+          name,
+          file: `hangar-note-${name}`,
+          steps: [...each.steps, resizeSticky(200, 160), { ready: fits }],
+        };
+      }),
+  ];
+}
+
+/**
+ * Check scenes of the calm sticky notes (ADR 0064): at rest and under the pointer, private, shared
+ * and locked, down to 200 px, and with text that is not saved (mock.ts fails or never answers).
+ */
+function calmScenes() {
+  const over = { hover: { selector: ".note > .note-body, .locked-cover", index: 0 } };
+  const typed = {
+    run: `(() => {
+      ${DOC}.querySelector(".note .cm-content").focus();
+      return ${DOC}.execCommand("insertText", false, " Done.");
+    })()`,
+    ready: "true",
+  };
+  const scene = (name, more = {}) => ({
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [{ run: BLUR, ready: "true" }],
+    ...more,
+  });
+  const small = [{ run: BLUR, ready: "true" }, resizeSticky(200, 160)];
+  const shared = { page: "sticky.html?window=shared-note-0", boot: SHARED_STICKY_BOOT };
+  const locked = {
+    page: "sticky.html?window=locked-note-0",
+    boot: shows(".locked-sticky .cm-content", "Router"),
+  };
+  const toEnd = {
+    run: `(() => {
+      const text = ${DOC}.querySelector(".note .cm-scroller");
+      text.scrollTop = text.scrollHeight;
+      return true;
+    })()`,
+    ready: "true",
+  };
+  const rest = { run: BLUR, ready: "true" };
+  const states = {
+    faded: [
+      rest,
+      { ready: shows(".note.faded") },
+      // The fade waits 400 ms and takes 240 ms (styles.css, .note.faded).
+      {
+        run: "window.__waited = performance.now(); true",
+        ready: "performance.now() - window.__waited > 900",
+      },
+    ],
+    rolled: [
+      {
+        run: `(() => {
+          const title = ${DOC}.querySelector(".note-head [data-tauri-drag-region]");
+          title.dispatchEvent(
+            new MouseEvent("mousedown", { bubbles: true, button: 0, detail: 2 }),
+          );
+          return true;
+        })()`,
+        ready: `(${DOC}.querySelector(".note.rolled") !== null)`,
+      },
+      {
+        run: `(() => {
+          document.querySelector(".window").style.height = "36px";
+          return true;
+        })()`,
+        ready: `(${DOC}.documentElement.clientHeight === 36)`,
+      },
+      rest,
+    ],
+    chat: openChat(),
+    find: [
+      {
+        run: `(() => {
+          const win = ${DOC}.defaultView;
+          const text = ${DOC}.querySelector(".note .cm-content");
+          text.focus();
+          return text.dispatchEvent(
+            new win.KeyboardEvent("keydown", { key: "f", code: "KeyF", keyCode: 70, ctrlKey: true, bubbles: true, cancelable: true }),
+          ) || true;
+        })()`,
+        ready: shows(".cm-find"),
+      },
+    ],
+    outside: [typed, { ready: shows(".note-message") }],
+    readonly: [rest, { ready: shows(".note-message") }],
+    failed: [typed, { ready: shows(".note-message") }],
+  };
+  return [
+    scene("calm-rest"),
+    scene("calm-hover", over),
+    scene("calm-numbers", { storage: { [LINE_NUMBERS_KEY]: "1" }, steps: [typed] }),
+    scene("calm-tabs", { steps: [{ run: BLUR, ready: count(".note-tab", 3) }] }),
+    scene("calm-waiting", { steps: [typed, { ready: shows(".note-head-unsaved") }] }),
+    scene("calm-failed", { steps: [typed, { ready: shows(".note-message") }] }),
+    // At the narrowest and beside the buttons; the mark stays under the pointer.
+    ...[200, 240, 320].flatMap((width) =>
+      [
+        ["calm", {}],
+        ["shared-sticky-calm", shared],
+        ["locked-sticky-open-calm", locked],
+      ].flatMap(([name, kind]) => {
+        const steps = [resizeSticky(width, 200), typed, { ready: shows(".note-head-unsaved") }];
+        return [
+          scene(`${name}-${width}-waiting`, { ...kind, steps }),
+          scene(`${name}-${width}-waiting-hover`, { ...kind, steps, ...over }),
+        ];
+      }),
+    ),
+    // The foot of a long and of a scrolled note.
+    ...[200, 240, 320].flatMap((width) => [
+      scene(`calm-foot-${width}`, { steps: [resizeSticky(width, 200)], ...over }),
+      scene(`calm-foot-${width}-end`, { steps: [resizeSticky(width, 200), toEnd], ...over }),
+    ]),
+    // Every state a note can be in, at rest and under the pointer.
+    ...Object.entries(states).flatMap(([name, steps]) => [
+      scene(`calm-state-${name}`, { steps }),
+      scene(`calm-state-${name}-hover`, {
+        steps,
+        hover: { selector: name === "rolled" ? ".note-head" : over.hover.selector, index: 0 },
+      }),
+    ]),
+    scene("calm-low", { steps: [{ run: BLUR, ready: "true" }, resizeSticky(300, 200)] }),
+    scene("calm-low-hover", { steps: [resizeSticky(300, 200)], ...over }),
+    scene("calm-200", { steps: small }),
+    scene("calm-200-hover", { steps: small, ...over }),
+    scene("calm-200-failed", {
+      steps: [resizeSticky(200, 200), typed, { ready: shows(".note-message") }],
+    }),
+    scene("shared-sticky-calm", shared),
+    scene("shared-sticky-calm-hover", { ...shared, ...over }),
+    scene("shared-sticky-calm-200", { ...shared, steps: small }),
+    scene("locked-sticky-open-calm", locked),
+    scene("locked-sticky-open-calm-hover", { ...locked, ...over }),
+    scene("locked-sticky-open-calm-200", { ...locked, steps: small }),
+  ];
+}
+
+/** Check scenes of the introduction (ADR 0064): in the empty window, and again from Help. */
+function introScenes() {
+  const scene = (name, more = {}) => ({
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    boot: count(".intro-step", 3),
+    steps: [],
+    ...more,
+  });
+  const dialog = [
+    {
+      run: `(() => {
+        ${DOC}.defaultView.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true }),
+        );
+        return true;
+      })()`,
+      ready: shows(".command-palette"),
+    },
+    {
+      run: click(".command-palette [role=option]", uiText("intro.title")),
+      ready: shows("dialog .intro-steps"),
+    },
+  ];
+  return [
+    scene("intro"),
+    scene("intro-narrow", { width: 420 }),
+    scene("first-steps", { boot: HUB_BOOT, steps: dialog }),
+    scene("first-steps-narrow", {
+      boot: count(".note-row, .card-open", 7),
+      steps: dialog,
+      width: 420,
+    }),
+  ];
+}
+
+/**
+ * Check scenes of the hint for a date (ADR 0067), the inbox note (ADR 0068) and the preview of a
+ * link (ADR 0069).
+ */
+function textScenes() {
+  const type = (selector) => ({
+    run: `(() => {
+      const content = ${DOC}.querySelector(${JSON.stringify(selector)});
+      content.focus();
+      const view = content.ownerDocument.defaultView;
+      content.dispatchEvent(new view.KeyboardEvent("keydown", { key: "End", code: "End", keyCode: 35, ctrlKey: true, bubbles: true, cancelable: true }));
+      return true;
+    })()`,
+    ready: "true",
+  });
+  const write = (text) => ({
+    run: `(() => ${DOC}.execCommand("insertText", false, ${JSON.stringify(text)}))()`,
+    ready: shows(".cm-date-hint"),
+  });
+  const line = [
+    { run: `(() => ${DOC}.execCommand("insertParagraph"))()`, ready: "true" },
+    { run: `(() => ${DOC}.execCommand("insertParagraph"))()`, ready: "true" },
+    write("morgen 14 Uhr Zahnarzt"),
+  ];
+  const app = (name, steps) => ({
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [{ ready: count(".note-row, .card-open", 7) }, ...steps],
+  });
+  return [
+    app("date-hint", [...openNote("Gift ideas"), type(".note-body .cm-content"), ...line]),
+    {
+      name: "date-hint-sticky",
+      file: "hangar-note-date-hint-sticky",
+      check: true,
+      maxBytes: 300 * KB,
+      page: "sticky.html",
+      look: "hangar",
+      boot: STICKY_BOOT,
+      steps: [type(".note .cm-content"), ...line],
+    },
+    app("inbox", []),
+    app("link-preview", [
+      ...openNote("Release checklist"),
+      {
+        run: `(() => {
+          const link = ${DOC}.querySelector(".note-body [data-note-link]");
+          link.dispatchEvent(new (link.ownerDocument.defaultView.MouseEvent)("mouseover", { bubbles: true }));
+          return true;
+        })()`,
+        ready: shows(".link-preview:not([hidden]) h2"),
+      },
+    ]),
   ];
 }
 
@@ -752,7 +1508,237 @@ function lockedScenes() {
  * for a print check), set once the scene is ready. The mock reads the scene's name too (mock.ts
  * `SCENE`).
  */
+/** The long note of mock.ts with its outline, a folded section or alone in the window (ADR 0063). */
+const SECTIONS_NOTE = "Handbuch Gartenverein";
+
+const FOLD_TOOLS = {
+  // The button behind the heading "Beete und Wasser".
+  run: `(() => {
+    const line = [...${DOC}.querySelectorAll(".cm-line")].find((each) => each.textContent.includes("Beete und Wasser"));
+    line.querySelector(".cm-fold").click();
+    return true;
+  })()`,
+  ready: shows(".cm-folded"),
+};
+
+const FOCUS_MODE = { keys: ["F11"], ready: shows(".notes-shell[data-focus]") };
+
+function sectionScenes() {
+  const scene = (name, steps, more = {}) => ({
+    name: `sections-${name}`,
+    file: `sections-${name}`,
+    maxBytes: 900 * KB,
+    look: "hangar",
+    check: true,
+    steps: [{ ready: count(".note-row, .card-open", 5) }, ...openNote(SECTIONS_NOTE), ...steps],
+    ...more,
+  });
+  const preview = {
+    run: click(`button[aria-label="${uiText("notes.preview")}"]`),
+    ready: shows(".note-preview h2"),
+  };
+  const numbers = { storage: { "hangar-note.area.lineNumbers": "1" } };
+  // From within the introduction to within the last section, over all that is folded.
+  const selected = {
+    // Again until it stands: the note takes the focus a little after it is open.
+    ready: `(() => {
+      const doc = ${DOC};
+      const lines = [...doc.querySelectorAll(".cm-content .cm-line")].filter((line) => line.textContent.trim() !== "");
+      const texts = (line) => {
+        const walker = doc.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        return walker.nextNode();
+      };
+      doc.querySelector(".cm-content").focus();
+      const [from, to] = [texts(lines[1]), texts(lines.at(-1))];
+      doc.getSelection().setBaseAndExtent(from, Math.min(8, from.length), to, Math.min(3, to.length));
+      return doc.querySelector(".cm-folded-on") !== null;
+    })()`,
+  };
+  const markInSight = {
+    run: `(${DOC}.querySelector(".cm-folded-on").scrollIntoView({ block: "center" }), true)`,
+    ready: shows(".cm-folded-on"),
+  };
+  const find = searchNote("Beete", { next: 1 });
+  const replace = searchNote("Beete", { replace: "Gärten" });
+  const wide = { width: 1920 };
+  const narrow = { width: 420, boot: count(".note-row, .card-open", 5) };
+  const paper = { look: "paper" };
+  return [
+    // Beside the list the page is too narrow for the outline; with the sidebar folded it fits.
+    scene("measure", []),
+    scene("outline", [
+      { run: click(".edge-toggle"), ready: shows('.notes-shell[data-side="closed"]') },
+    ]),
+    scene("outline-wide", [], wide),
+    scene("outline-wide-numbers", [], { ...wide, ...numbers }),
+    scene("preview-wide", [preview], wide),
+    scene("folded", [FOLD_TOOLS]),
+    scene("folded-wide", [FOLD_TOOLS], wide),
+    scene("selected", [FOLD_TOOLS, selected, markInSight]),
+    scene("selected-paper", [FOLD_TOOLS, selected, markInSight], paper),
+    scene("find", find, wide),
+    scene("find-replace", replace, wide),
+    scene("find-paper", find, { ...wide, ...paper }),
+    scene("focus", [], FOCUS_MODE),
+    scene("focus-wide", [], { ...wide, ...FOCUS_MODE }),
+    scene("paper", [], paper),
+    scene("paper-wide", [], { ...wide, ...paper }),
+    scene("paper-focus", [], { ...paper, ...FOCUS_MODE }),
+    {
+      ...SCENES.find(({ name }) => name === "locked"),
+      name: "sections-locked-focus",
+      file: "sections-locked-focus",
+      check: true,
+      zoom: undefined,
+      ...FOCUS_MODE,
+    },
+    {
+      ...SCENES.find(({ name }) => name === "shared-page"),
+      name: "sections-shared-focus",
+      file: "sections-shared-focus",
+      check: true,
+      zoom: undefined,
+      ...FOCUS_MODE,
+    },
+    scene("narrow", [], narrow),
+    scene("narrow-folded", [FOLD_TOOLS], narrow),
+    scene("narrow-focus", [], { ...narrow, ...FOCUS_MODE }),
+  ];
+}
+
+/**
+ * Check scenes of callouts, the preview, the task board, merging and link suggestions, in the
+ * window as it is and 420 px wide.
+ */
+function writingScenes() {
+  const key = (name, code, more) => `(() => {
+    const target = ${DOC}.querySelector(".note-body .cm-content");
+    target.focus();
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "${name}", code: "${code}", ${more}, bubbles: true, cancelable: true }));
+    return true;
+  })()`;
+  const palette = (text, ready) => [
+    { run: key("k", "KeyK", "ctrlKey: true"), ready: shows(".command-palette[open] .command-row") },
+    { run: click(".command-row", uiText(text)), ready },
+  ];
+  const open = openNote("Reise planen");
+  const kinds = {
+    callouts: open,
+    preview: [...open, ...palette("notes.preview", shows(".note-preview .md-callout"))],
+    board: [...open, ...palette("board.title", shows(".task-board .board-card"))],
+    merge: [
+      { run: modClick(".note-row, .card-open", "Reading list"), ready: "true" },
+      {
+        run: modClick(".note-row, .card-open", "Gift ideas"),
+        ready: shows(`[aria-label="${uiText("restructure.mergeItem")}"]`),
+      },
+      {
+        run: click(`[aria-label="${uiText("restructure.mergeItem")}"]`),
+        ready: shows(".merge-dialog[open]"),
+      },
+    ],
+    links: [
+      ...open,
+      {
+        run: key("Enter", "Enter", "altKey: true, shiftKey: true"),
+        ready: shows(".cm-link-box button"),
+      },
+    ],
+  };
+  return Object.entries(kinds).flatMap(([kind, steps]) =>
+    [undefined, 420].map((width) => ({
+      name: `write-${kind}${width === undefined ? "" : "-narrow"}`,
+      file: `hangar-note-write-${kind}${width === undefined ? "" : "-narrow"}`,
+      check: true,
+      ...(width === undefined ? {} : { width }),
+      boot: count(".note-row, .card-open", 7),
+      maxBytes: 400 * KB,
+      look: "hangar",
+      steps: [{ ready: count(".note-row, .card-open", 7) }, ...steps],
+    })),
+  );
+}
+
+/** The list with symbols, pictures and each spacing (ADR 0079 to 0081), check only. */
+function markScenes() {
+  const scene = (name, more = {}, steps = []) => ({
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    maxBytes: 600 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 5) },
+      { ready: count(".note-picture img, .card-picture img", 2) },
+      ...steps,
+      { run: BLUR, ready: "true" },
+    ],
+    ...more,
+  });
+  const narrow = { width: 420, boot: count(".note-row, .card-open", 5) };
+  const menu = [
+    {
+      run: `(() => {
+        ${DOC}.querySelector(".note-item, .paper-card").dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 420, clientY: 120 }),
+        );
+        return true;
+      })()`,
+      ready: shows(".popup-menu .menu-label", uiText("symbol.menu")),
+    },
+    { run: click(".popup-menu button", uiText("symbol.menu")), ready: shows(".symbol-picker") },
+  ];
+  return [
+    scene("marks-list"),
+    scene("marks-compact"),
+    scene("marks-airy"),
+    scene("marks-narrow", narrow),
+    scene("marks-narrow-compact", narrow),
+    scene("marks-paper", { look: "paper" }),
+    scene("marks-paper-compact", { look: "paper" }),
+    scene("marks-paper-airy", { look: "paper" }),
+    scene("marks-paper-narrow", { look: "paper", ...narrow }),
+    { ...scene("marks-menu"), steps: [{ ready: count(".note-row", 5) }, ...menu] },
+    {
+      ...scene("marks-settings"),
+      steps: [
+        { ready: count(".note-row", 5) },
+        {
+          run: click('.nav-foot-button[data-focus-id="settings"]'),
+          ready: count(".settings-tab", 6),
+        },
+        {
+          run: click('[data-section="appearance"]'),
+          ready: count("[data-section='appearance'][aria-selected='true']", 1),
+        },
+        {
+          run: `(() => {
+            ${DOC}.querySelector('input[name="listPictures"]').scrollIntoView({ block: "center" });
+            return true;
+          })()`,
+          ready: "true",
+        },
+      ],
+    },
+  ];
+}
+
 const SCENES = [
+  ...writingScenes(),
+  ...markScenes(),
+  ...["empty", "review", "many", "message", "answer", "nothing", "error"].flatMap((state) => [
+    askScene(state),
+    askScene(state, 420),
+  ]),
+  ...toolsScenes(),
+  ...textScenes(),
+  ...calmScenes(),
+  ...introScenes(),
+  ...["day", "calendar"].flatMap((place) => [
+    dayScene({ name: viewName(place), place }),
+    dayScene({ name: `${viewName(place)}-narrow`, place, width: 420 }),
+    dayScene({ name: `${viewName(place)}-paper`, place, look: "paper" }),
+  ]),
   {
     // The hero: the Hangar look with the sidebar (levels, All notes, the project folders, the
     // colors), the dense list in the "Private" level and the release checklist open beside it in
@@ -794,6 +1780,79 @@ const SCENES = [
     // --lang as well.
     keys: ["ArrowUp", "End"],
     ready: `(${DOC}.querySelector(".cm-activeLineGutter")?.textContent.trim() === "4")`,
+    // At rest its tools are out of sight (ADR 0064).
+    hover: { selector: ".note > .note-body", index: 0 },
+  },
+  {
+    // Check only: the cards of attached files in the editor (ADR 0065).
+    name: "files",
+    file: "hangar-note-files",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Release checklist"),
+      { ready: `(${count(".note-file-card[aria-label]", 3)} && ${shows(".note-file-missing")})` },
+    ],
+  },
+  {
+    // Check only: the same in the preview.
+    name: "files-preview",
+    file: "hangar-note-files-preview",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      ...openNote("Release checklist"),
+      {
+        run: click(`button[aria-label="${uiText("notes.preview")}"]`),
+        ready: count(".note-preview .note-file-card[aria-label]", 3),
+      },
+      { run: BLUR, ready: "true" },
+    ],
+  },
+  {
+    // Check only: attached files on a sticky note.
+    name: "files-sticky",
+    file: "hangar-note-files-sticky",
+    check: true,
+    maxBytes: 300 * KB,
+    page: "sticky.html",
+    look: "hangar",
+    boot: STICKY_BOOT,
+    steps: [{ ready: count(".note-file-card[aria-label]", 2) }, { run: BLUR, ready: "true" }],
+  },
+  {
+    // Check only: the key of a note from a screen area (ADR 0066).
+    name: "settings-clip",
+    file: "hangar-note-settings-clip",
+    check: true,
+    maxBytes: 300 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 7) },
+      {
+        run: click('.nav-foot-button[data-focus-id="settings"]'),
+        ready: count(".settings-tab", 6),
+      },
+      {
+        run: click('[data-section="shortcuts"]'),
+        ready: count("[data-section='shortcuts'][aria-selected='true']", 1),
+      },
+      {
+        run: `(() => {
+          const titles = [...${DOC}.querySelectorAll("label")];
+          const field = titles.find((each) => each.textContent.includes(${JSON.stringify(uiText("settings.screenClipShortcut"))}));
+          if (!field) throw new Error("no field");
+          field.scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: shows("label", uiText("settings.screenClipShortcut")),
+      },
+      { run: BLUR, ready: "true" },
+    ],
   },
   {
     // Locked notes (ADR 0053), unlocked with Windows Hello: the list, the colors, the open note and
@@ -861,6 +1920,8 @@ const SCENES = [
     look: "hangar",
     boot: STICKY_BOOT,
     steps: [{ ready: count(".note-tab", 3) }],
+    // The plus and the crosses show under the pointer (ADR 0064).
+    hover: { selector: ".note > .note-body", index: 0 },
   },
   {
     // Open tasks (ADR 0016) by due date (ADR 0036): the open tasks of "All notes" under Overdue,
@@ -1152,6 +2213,7 @@ const SCENES = [
   // From here on check scenes.
   ...chatScenes(),
   ...findScenes(),
+  ...tableScenes(),
   ...lockedScenes(),
   {
     // Check only (ADR 0039): a card of the free board under the pointer, over the others, which
@@ -1631,6 +2693,20 @@ const SCENES = [
       { run: BLUR, ready: "true" },
     ],
   },
+  // Check only (ADR 0059): the command search over an open note, empty and with a word typed, in
+  // both looks and in the smallest window (420 px).
+  listScene({ name: "list-groups" }),
+  listScene({ name: "list-sort", menu: true }),
+  listScene({ name: "list-search", type: "is:pinned" }),
+  listScene({ name: "list-save", type: "color:mint", save: true }),
+  listScene({ name: "list-paper", look: "paper", menu: true }),
+  listScene({ name: "list-narrow", width: 760 }),
+  listScene({ name: "list-paper-phone", look: "paper", width: 420, type: "is:pinned" }),
+  paletteScene({ name: "palette" }),
+  paletteScene({ name: "palette-search", type: "palette.words.sky" }),
+  paletteScene({ name: "palette-none", type: "qqq" }),
+  paletteScene({ name: "palette-paper", look: "paper", type: "notes.toDesktop" }),
+  paletteScene({ name: "palette-narrow", width: 420 }),
   {
     // Check only (ADR 0033): a phone-wide window of 360 px, where the narrow layout shows the list
     // alone and the bar wraps its actions under the count; the toast after pinning must float
@@ -2884,6 +3960,84 @@ const SCENES = [
     ready: shows('.cm-format-bar:not([hidden]) [data-format="bullet"][aria-pressed="true"]'),
   },
 ];
+SCENES.push(...sectionScenes());
+
+/**
+ * Check scenes of the notes side by side (ADR 0071). They begin as a restart does, from what the
+ * window kept.
+ */
+function paneScenes() {
+  const NOTES = {
+    checklist: ["a1b2c3d4e5f6", "Release checklist"],
+    sync: ["c3d4e5f6a1b2", "Weekly sync"],
+    ideas: ["b2c3d4e5f6a1", "API ideas"],
+    snippets: ["f6a1b2c3d4e5", "Shell snippets"],
+  };
+  const kept = (layout, names, ratios = {}) => ({
+    "hangar-note.area.panes": JSON.stringify({
+      layout,
+      focus: 0,
+      notes: names.map((name) =>
+        name === null ? null : { folderKey: "general", id: NOTES[name][0] },
+      ),
+      ratios,
+    }),
+  });
+  const scene = (name, layout, names, more = {}) => ({
+    name: `panes-${name}`,
+    file: `notizen-nebeneinander-${name}`,
+    maxBytes: 900 * KB,
+    look: "hangar",
+    check: true,
+    storage: kept(layout, names),
+    steps: [
+      ...names
+        .filter((each) => each !== null)
+        .map((each) => ({ ready: shows(".note-pane .cm-content", NOTES[each][1]) })),
+      { run: BLUR, ready: "true" },
+      ...(more.then ?? []),
+    ],
+    ...more,
+  });
+  const all = ["checklist", "sync", "ideas", "snippets"];
+  const pick = {
+    run: click(".note-pane[data-active] .layout-button"),
+    ready: count(".snap-bar .snap-thumb", 6),
+  };
+  const large = {
+    run: click(".note-pane[data-active] .pane-large"),
+    ready: count(".note-pane.behind", 1),
+  };
+  const row = { selector: ".note-row", text: "Reading list" };
+  return [
+    scene("eins", "single", ["checklist"], {
+      storage: {},
+      steps: openNote(NOTES.checklist[1]),
+    }),
+    scene("zwei", "pair", all.slice(0, 2)),
+    scene("drei", "triple", all.slice(0, 3)),
+    scene("gross", "mainStack", all.slice(0, 3)),
+    scene("vier", "quad", all),
+    scene("untereinander", "rows", all.slice(0, 2)),
+    scene("leer", "pair", ["checklist", null]),
+    scene("ziehen", "pair", all.slice(0, 2), {
+      drag: { from: row, to: { selector: '[data-pane="1"] .note-body', text: "" } },
+    }),
+    scene("auswahl", "pair", all.slice(0, 2), { then: [pick] }),
+    scene("gross-gemacht", "quad", all, { then: [large] }),
+    scene("schmal", "triple", all.slice(0, 3), { width: 900 }),
+    scene("schmal-zwei", "pair", all.slice(0, 2), { width: 1060 }),
+    scene("menue", "pair", all.slice(0, 2), {
+      then: [
+        { run: click(".menu-button"), ready: shows(".menu-panel") },
+        { run: click(".menu-item", uiText("menu.view")), ready: count(".menu-picture", 6) },
+      ],
+    }),
+    scene("fokus", "pair", all.slice(0, 2), { keys: ["F11"] }),
+  ];
+}
+
+SCENES.push(...paneScenes());
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -3009,7 +4163,15 @@ async function closeUp(page, selector) {
 async function press(page, chord) {
   const shift = chord.startsWith("Shift+");
   const key = shift ? chord.slice("Shift+".length) : chord;
-  const codes = { ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, End: 35, Home: 36 };
+  const codes = {
+    ArrowDown: 40,
+    ArrowLeft: 37,
+    ArrowRight: 39,
+    ArrowUp: 38,
+    End: 35,
+    F11: 122,
+    Home: 36,
+  };
   const base = { key, code: key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers: shift ? 8 : 0 };
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
@@ -3134,10 +4296,20 @@ async function render(page, url, scene, scheme, { look, lang }) {
       const target = ${DOC}.querySelectorAll(${JSON.stringify(selector)})[${index}];
       if (!target) return null;
       const box = target.getBoundingClientRect();
-      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+      // A sticky note stands in a frame of its own somewhere in the page, enlarged there.
+      const frame = target.ownerDocument.defaultView.frameElement;
+      const at = frame?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      const scale = frame ? at.width / frame.offsetWidth : 1;
+      return {
+        x: Math.round(at.left + ((frame?.clientLeft ?? 0) + box.left + box.width / 2) * scale),
+        y: Math.round(at.top + ((frame?.clientTop ?? 0) + box.top + box.height / 2) * scale),
+      };
     })()`);
     if (point === null) throw new Error(`Nothing to point at: ${selector} #${index}`);
-    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+    // A mouse comes along a way: a sticky note tells a movement from a jump (stickyCalm.ts).
+    for (const x of [point.x - 12, point.x]) {
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: point.y });
+    }
   }
   const frozen = `(() => {
     for (const win of [window, document.querySelector("iframe")?.contentWindow].filter(Boolean)) {

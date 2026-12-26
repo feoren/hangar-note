@@ -99,9 +99,12 @@ import {
   type StickyLookChange,
   type StickyNote,
 } from "./sharedNotes";
+import { useStickyCalm } from "./stickyCalm";
+import { UnsavedMark } from "./UnsavedMark";
 import { fadeVariables, isFaded } from "./stickyFade";
 import {
   currentPlatform,
+  endsComposition,
   findShortcutLabel,
   matchNoteShortcut,
   shortcutLabel,
@@ -379,6 +382,7 @@ export function SharedNoteWindow({
   const close = useCallback(async () => {
     if (closing.current) return;
     closing.current = true;
+    const asked = Date.now();
     const spoken = dictation.mayClose();
     if (!(typeof spoken === "boolean" ? spoken : await spoken)) {
       closing.current = false;
@@ -386,7 +390,7 @@ export function SharedNoteWindow({
     }
     const started = session.current;
     const saved = started === null ? true : await started.flush();
-    if (!saved && !leaveAnyway.refused()) {
+    if (!saved && !leaveAnyway.refused(asked)) {
       setStuck(true);
       closing.current = false;
       return;
@@ -456,7 +460,7 @@ export function SharedNoteWindow({
       if (action === null || action === "newNote") return;
       if (action === "leave") {
         // This Escape ends a composition (Japanese, Chinese), nothing else.
-        if (event.isComposing) return;
+        if (endsComposition(event)) return;
         // The bar over a selection closes first; the next Escape leaves the editor.
         if (!menuOpen && editor.current?.closeFormatBar() === true) {
           event.preventDefault();
@@ -570,7 +574,9 @@ export function SharedNoteWindow({
       asking,
   });
   // Dictation writes into the note this session shows: a session that ended takes no text.
-  const dictationOn = useDictationView().prefs.enabled;
+  const dictationView = useDictationView();
+  const dictationOn = dictationView.prefs.enabled;
+  const dictating = dictationView.mode !== "idle";
   useDictationTarget(() => {
     const started = session.current;
     if (editor.current === null || started === null || !open || rolledUp) return null;
@@ -586,10 +592,14 @@ export function SharedNoteWindow({
     menuOpen,
   });
   const style = { ...toneVariables(noteTone(stickyLook.color, theme)), ...fadeVariables() };
-  const formatLabel = (format: Format) => t(`format.${format}`);
+  const formatLabel = (format: (typeof FORMATS)[number]) => t(`format.${format}`);
   const withKeys = (text: string, action: (typeof FORMATS)[number]) =>
     t("common.withShortcut", { label: text, keys: shortcutLabel(action, PLATFORM, t) });
   const toolsShown = (focused || hovered) && open;
+  const { calm, footRest, overlay, unsaved } = useStickyCalm({
+    busy: menuOpen || picking || asking || sending !== null || dictating,
+    saving: saveState === "pending" || saveState === "saving",
+  });
   const chatOffered = hangar.installed && textShown && editing !== null;
   const savedText =
     saveState === "failed"
@@ -606,6 +616,9 @@ export function SharedNoteWindow({
         hovered && "hovered",
         faded && "faded",
         rolledUp && "rolled",
+        overlay && "overlay",
+        calm && "calm",
+        footRest && "foot-rest",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -650,6 +663,10 @@ export function SharedNoteWindow({
         <span className="shared-badge" data-tauri-drag-region>
           {t("sharedNotes.group")}
         </span>
+        {(look === "hangar" || rolledUp) && (
+          <span className="note-head-fill" data-tauri-drag-region />
+        )}
+        {unsaved && <UnsavedMark />}
         {rolledUp ? (
           // The menu would not fit a rolled-up window, so rolling out has a button of its own.
           <button

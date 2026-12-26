@@ -10,7 +10,7 @@
 //! Times are compared as local civil time, so a change of the time zone or of summer time needs
 //! no conversion: a task is due once the local clock reads its day and time or later.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -349,6 +349,100 @@ pub(crate) fn forget(store: &StateStore, terms: &[String]) -> Result<(), DocIo> 
         state.snoozed.retain(|key, _| kept(key));
         Ok(())
     })
+}
+
+/// What was shown and put off goes with tasks that a split or a merge moved from the texts
+/// `from` into the texts `to` (ADR 0075), each a note's scope, ID and text. The old entries stay
+/// until [`sweep`] forgets them.
+pub(crate) fn carry(
+    store: &StateStore,
+    from: &[(&str, &str, &str)],
+    to: &[(&str, &str, &str)],
+) -> Result<(), DocIo> {
+    let pairs = moved_keys(&keyed(from), &keyed(to));
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    store.change(|state: &mut State| {
+        // All read before the first write: two keys may swap.
+        let held: Vec<(&String, Option<u64>, Option<u64>)> = pairs
+            .iter()
+            .map(|(old, new)| {
+                let sent = state.sent.get(old).copied();
+                (new, sent, state.snoozed.get(old).copied())
+            })
+            .collect();
+        for (new, sent, snoozed) in held {
+            if sent.is_none() && snoozed.is_none() {
+                continue;
+            }
+            match sent {
+                Some(seen) => state.sent.insert(new.clone(), seen),
+                None => state.sent.remove(new),
+            };
+            match snoozed {
+                Some(until) => state.snoozed.insert(new.clone(), until),
+                None => state.snoozed.remove(new),
+            };
+        }
+        Ok(())
+    })
+}
+
+/// The reminders of each note's text, the keys as a look makes them.
+fn keyed(notes: &[(&str, &str, &str)]) -> Vec<Reminder> {
+    notes
+        .iter()
+        .flat_map(|&(scope, id, text)| {
+            let tasks = dated(text);
+            of_note(
+                tasks
+                    .iter()
+                    .filter_map(|task| reminder(scope, None, id, "", task)),
+            )
+        })
+        .collect()
+}
+
+/// Old key and new key of each task found again: the same words, day and time, in their order; of
+/// the others a day and time that one task has on either side (its link was rewritten).
+fn moved_keys(from: &[Reminder], to: &[Reminder]) -> Vec<(String, String)> {
+    type Task<'a> = (&'a str, Option<&'a str>, &'a str);
+    fn task(r: &Reminder) -> Task<'_> {
+        (&r.date, r.time.as_deref(), &r.words)
+    }
+    let mut waiting: HashMap<Task<'_>, VecDeque<&Reminder>> = HashMap::new();
+    for new in to {
+        waiting.entry(task(new)).or_default().push_back(new);
+    }
+    let mut pairs = Vec::new();
+    let mut left = Vec::new();
+    for old in from {
+        match waiting.get_mut(&task(old)).and_then(VecDeque::pop_front) {
+            Some(new) => pairs.push((old.key.clone(), new.key.clone())),
+            None => left.push(old),
+        }
+    }
+    /// The tasks of one day and time that are left, old ones and new ones.
+    type Left<'a> = (Vec<&'a Reminder>, Vec<&'a Reminder>);
+    let mut days: HashMap<(&str, Option<&str>), Left<'_>> = HashMap::new();
+    for old in left {
+        let (date, time, _) = task(old);
+        days.entry((date, time)).or_default().0.push(old);
+    }
+    for new in waiting.into_values().flatten() {
+        let (date, time, _) = task(new);
+        if let Some(day) = days.get_mut(&(date, time)) {
+            day.1.push(new);
+        }
+    }
+    for (old, new) in days.into_values() {
+        if let ([old], [new]) = (&old[..], &new[..]) {
+            pairs.push((old.key.clone(), new.key.clone()));
+        }
+    }
+    pairs.retain(|(old, new)| old != new);
+    pairs
 }
 
 /// Keeps the entries of tasks that still exist and forgets those not seen for 30 days. Only after
@@ -691,6 +785,14 @@ fn escape_xml(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+/// [`toast_xml`] with one line, without buttons and without a sound: it only says that something
+/// was done (the inbox, ADR 0068).
+pub fn quiet_toast_xml(title: &str, line: &str, launch: &str) -> String {
+    let mut xml = toast_xml(title, &[line.to_owned()], launch, &[]);
+    xml.insert_str(xml.len() - "</toast>".len(), "<audio silent=\"true\"/>");
+    xml
+}
+
 /// The XML of a Windows toast: texts and buttons only, nothing that loads or runs anything.
 /// `launch` is what a click on the toast itself hands back, each button its second value.
 pub fn toast_xml(title: &str, lines: &[String], launch: &str, buttons: &[(&str, &str)]) -> String {
@@ -754,6 +856,14 @@ mod tests {
 
     fn store(dir: &TempDir) -> StateStore {
         StateStore::open(&dir.path().join(STATE_FILE), MetaWrites::Allowed)
+    }
+
+    #[test]
+    fn a_quiet_toast_says_so() {
+        let xml = quiet_toast_xml("App", "<b>", "inbox");
+        assert!(xml.ends_with("<audio silent=\"true\"/></toast>"), "{xml}");
+        assert!(xml.contains("&lt;b&gt;"), "{xml}");
+        assert!(!toast_xml("App", &[], "open", &[]).contains("<audio"));
     }
 
     #[test]

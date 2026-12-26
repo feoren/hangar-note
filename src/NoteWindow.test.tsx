@@ -3,7 +3,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ENDED_BEFORE } from "./compositionTesting";
 import type { OpenedNote, Status } from "./api";
+import { seeded, slowDisk, timesIn } from "./appendDisk";
 import { noteTone } from "./colors";
 import type { EditorOptions } from "./editor";
 import type { Look } from "./looks";
@@ -483,6 +485,18 @@ describe("note window", () => {
     now.mockRestore();
   });
 
+  it("keeps the window on a second close that came before the warning was seen", async () => {
+    api.writeSticky.mockRejectedValue(new Error("disk full"));
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await render();
+    await type("Nur hier");
+    await request("close");
+    now.mockReturnValue(1_000_300);
+    await request("close");
+    expect(api.closeNote).not.toHaveBeenCalled();
+    now.mockRestore();
+  });
+
   it("does not close a note over the size limit on the first try", async () => {
     await render();
     await type("x".repeat(1024 * 1024 + 1));
@@ -778,6 +792,123 @@ async function press(element: HTMLElement) {
   await settle();
 }
 
+describe("note window: text appended outside while typing (ADR 0068)", () => {
+  async function onDisk() {
+    api.getSticky.mockResolvedValue(note);
+    await render();
+    const disk = slowDisk(note.text, note.version);
+    api.getSticky.mockImplementation(async () => ({ ...note, ...(await disk.read()) }));
+    api.writeSticky.mockImplementation(disk.write);
+    let updates = editor.updates.length;
+    let screen = note.text;
+    const shown = () => {
+      if (editor.updates.length > updates) {
+        updates = editor.updates.length;
+        screen = editor.updates.at(-1) ?? screen;
+      }
+      return screen;
+    };
+    const typed = async (change: (text: string) => string) => {
+      screen = change(shown());
+      await type(screen);
+    };
+    const step = async (fail = false) => {
+      const next = disk.next();
+      if (next === null) return false;
+      await act(async () => {
+        next(fail);
+        await Promise.resolve();
+      });
+      await settle();
+      return true;
+    };
+    const drain = async () => {
+      for (let round = 0; round < 4; round++) {
+        await request("flush");
+        while (await step());
+      }
+    };
+    return { disk, shown, typed, step, drain };
+  }
+
+  it("keeps what is typed while the append is being read", async () => {
+    const { disk, typed, step, drain } = await onDisk();
+    disk.append("clip");
+    await typed((text) => `${text} eins`);
+    await request("flush");
+    await step(); // the write is refused
+    await typed((text) => `${text} zwei`);
+    await drain();
+    expect(disk.text()).toBe("Einkaufen eins zwei\n\nclip\n");
+  });
+
+  it("appends once when the write after the merge fails", async () => {
+    const { disk, typed, step, drain } = await onDisk();
+    disk.append("clip");
+    await typed((text) => `${text} eins`);
+    await request("flush");
+    await step(); // refused
+    await step(); // read
+    await step(true); // the merged write fails
+    await drain();
+    expect(disk.text()).toBe("Einkaufen eins\n\nclip\n");
+  });
+
+  it("takes a second append that falls between the read and the write", async () => {
+    const { disk, typed, step, drain } = await onDisk();
+    disk.append("clip");
+    await typed((text) => `${text} eins`);
+    await request("flush");
+    await step();
+    await step();
+    disk.append("more");
+    await drain();
+    expect(disk.text()).toBe("Einkaufen eins\n\nclip\n\nmore\n");
+    expect(container.querySelector(".note-stuck")).toBeNull();
+  });
+
+  it("has every typed and appended text on disk exactly once, in any order", async () => {
+    for (let seed = 1; seed <= 150; seed++) {
+      const random = seeded(seed);
+      const { disk, shown, typed, step, drain } = await onDisk();
+      const written: string[] = [];
+      let appends = 0;
+      for (let move = 0; move < 40; move++) {
+        const what = random(10);
+        if (what < 3) {
+          const token = `t${String(move)}`;
+          written.push(token);
+          const lines = shown().split("\n");
+          const at = random(lines.length);
+          await typed(() =>
+            lines.map((line, index) => (index === at ? `${line} ${token}` : line)).join("\n"),
+          );
+        } else if (what === 3 && appends < 3) {
+          appends += 1;
+          written.push(`a${String(move)}`);
+          disk.append(`a${String(move)}`);
+        } else if (what === 4) {
+          await request("flush");
+        } else if (what === 5) {
+          await request("outside");
+        } else {
+          await step(random(6) === 0);
+        }
+      }
+      await drain();
+      await request("outside");
+      await drain();
+      for (const token of written) {
+        expect(timesIn(disk.text(), token), `seed ${String(seed)}: ${token}`).toBe(1);
+      }
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  }, 60_000);
+});
+
 describe("note window: changed outside", () => {
   it("saves with the version it was read with and then with the one each save answers", async () => {
     await render();
@@ -789,6 +920,17 @@ describe("note window: changed outside", () => {
       ["Eins", "v1"],
       ["Zwei", "v2"],
     ]);
+  });
+
+  it("keeps the typed text and one appended outside without asking (ADR 0068)", async () => {
+    api.writeSticky.mockRejectedValueOnce("changed").mockResolvedValue("v9");
+    await render();
+    api.getSticky.mockResolvedValue({ ...note, text: `${note.text}\n\nclip\n`, version: "v7" });
+    await type("Meine Fassung");
+    await request("flush");
+    expect(api.writeSticky).toHaveBeenLastCalledWith("Meine Fassung\n\nclip\n", "v7");
+    expect(container.querySelector(".note-stuck")).toBeNull();
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(true);
   });
 
   it("keeps the text, offers reload and copy, and reloads only after asking", async () => {
@@ -809,17 +951,19 @@ describe("note window: changed outside", () => {
     expect(api.writeSticky).toHaveBeenCalledTimes(1);
     // "Reload" asks first; going back keeps everything.
     await press(buttonNamed(t("notes.reloadNote")));
-    expect(api.getSticky).toHaveBeenCalledTimes(1);
+    // The start, and the look whether the file was only appended to (ADR 0068).
+    expect(api.getSticky).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain(t("notes.reloadDiscards"));
     await press(buttonNamed(t("notes.reloadCancel")));
     expect(container.textContent).toContain(t("error.changed"));
-    expect(api.getSticky).toHaveBeenCalledTimes(1);
+    // The start, and the look whether the file was only appended to (ADR 0068).
+    expect(api.getSticky).toHaveBeenCalledTimes(2);
     // Confirmed: the note as it is now, and saving goes on with its version.
     api.getSticky.mockResolvedValue({ ...note, text: "Von außen", version: "v7" });
     api.writeSticky.mockResolvedValue("v8");
     await press(buttonNamed(t("notes.reloadNote")));
     await press(buttonNamed(t("notes.reloadConfirm")));
-    expect(api.getSticky).toHaveBeenCalledTimes(2);
+    expect(api.getSticky).toHaveBeenCalledTimes(3);
     expect(container.querySelector(".note-stuck")).toBeNull();
     await request("flush");
     expect(api.writeSticky).toHaveBeenCalledTimes(1);
@@ -1070,6 +1214,59 @@ describe("sticky note: see-through when not in use (ADR 0018)", () => {
     // With the menu open the note stays solid, even without focus or pointer.
     await windowEvent("blur");
     expect(shown().classList.contains("faded")).toBe(false);
+  });
+});
+
+describe("sticky note: calm at rest (ADR 0064)", () => {
+  const calm = () => get(".note", HTMLElement).classList.contains("calm");
+  const pointer = (name: "mouseenter" | "mouseleave") => {
+    act(() => {
+      document.documentElement.dispatchEvent(new MouseEvent(name));
+    });
+  };
+
+  it("keeps every button in its place with its name, in sight only under the pointer", async () => {
+    await render();
+    const names = () =>
+      Array.from(container.querySelectorAll(".note-head button"), (each) =>
+        each.getAttribute("aria-label"),
+      );
+    const atRest = names();
+    expect(calm()).toBe(true);
+    expect(atRest).toContain(t("note.close"));
+    pointer("mouseenter");
+    expect(calm()).toBe(false);
+    expect(names()).toEqual(atRest);
+  });
+
+  it("says that text is not saved for as long as it is not, also under the pointer", async () => {
+    await render();
+    api.writeSticky.mockReturnValue(new Promise(() => undefined));
+    vi.useFakeTimers();
+    try {
+      await type("Neuer Text");
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      const mark = () => container.querySelector(".note-head [role=status]")?.textContent;
+      expect(mark()).toBe(t("notes.unsaved"));
+      pointer("mouseenter");
+      expect(calm()).toBe(false);
+      expect(mark()).toBe(t("notes.unsaved"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays awake while its menu is open", async () => {
+    await render();
+    pointer("mouseenter");
+    act(() => {
+      get("[aria-haspopup=menu]", HTMLButtonElement).click();
+    });
+    pointer("mouseleave");
+    expect(container.querySelector(".note-menu")).not.toBeNull();
+    expect(calm()).toBe(false);
   });
 });
 
@@ -1484,8 +1681,10 @@ describe("sticky note: search in the note", () => {
     const content = get(".cm-content", HTMLElement);
     await press(content, "f", command);
     content.focus();
-    const event = await press(content, "Escape", { isComposing: true });
-    expect(event.defaultPrevented).toBe(false);
+    // WebKit tells the end of the composition before the key that ended it.
+    for (const init of [{ isComposing: true }, ENDED_BEFORE]) {
+      expect((await press(content, "Escape", init)).defaultPrevented).toBe(false);
+    }
     expect(editor.finding).toBe(true);
     expect(document.activeElement).toBe(content);
     await press(content, "Escape");
@@ -1908,12 +2107,15 @@ describe("note window with tabs", () => {
 
   it("closes all tabs only on a second try when this one cannot save", async () => {
     api.writeSticky.mockRejectedValue("disk-full");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     await render();
     await type("Milch");
     await request("close");
     expect(api.closeTabs).not.toHaveBeenCalled();
+    now.mockReturnValue(1_002_000);
     await request("close");
     expect(api.closeTabs).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 
   it("puts back its own note with the cross on its tab, saved first", async () => {
@@ -2227,10 +2429,13 @@ describe("note window and dictation", () => {
     expect(api.noteFlushed).not.toHaveBeenCalled();
     await heard(words);
     expect(api.noteFlushed).toHaveBeenLastCalledWith(false);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     await request("close");
     expect(api.closeNote).not.toHaveBeenCalled();
+    now.mockReturnValue(1_002_000);
     await request("close");
     expect(api.closeNote).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 
   it("switches the tab only once the words are written", async () => {

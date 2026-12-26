@@ -40,7 +40,13 @@ import {
   type Place,
   type SearchFor,
 } from "./noteSearch";
-import { currentPlatform, findShortcutLabel, matchFindBarKey, type FindAction } from "./shortcuts";
+import {
+  currentPlatform,
+  endsComposition,
+  findShortcutLabel,
+  matchFindBarKey,
+  type FindAction,
+} from "./shortcuts";
 
 // ---- State -------------------------------------------------------------------------------------
 
@@ -465,8 +471,9 @@ class FindBar implements Panel {
     const key = matchFindBarKey(event, PLATFORM);
     // Enter and Escape that end a composition (Japanese, Chinese) belong to the field alone:
     // nothing around the bar closes by them either.
-    if (event.isComposing) event.stopPropagation();
-    if (key === null || event.isComposing) return;
+    const composed = endsComposition(event);
+    if (composed) event.stopPropagation();
+    if (key === null || composed) return;
     const field = event.target instanceof HTMLInputElement ? event.target : null;
     if (key === "undo") {
       if (field !== null && this.undoable === 0) return;

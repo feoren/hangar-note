@@ -67,4 +67,31 @@ describe("useAppSettings", () => {
       root.unmount();
     });
   });
+
+  it("puts the chosen spacing on the window at once, and nothing for normal", async () => {
+    function Probe() {
+      useAppSettings();
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => {
+      root.render(<Probe />);
+      await Promise.resolve();
+    });
+    for (const [density, attribute] of [
+      ["compact", "compact"],
+      ["airy", "airy"],
+      ["normal", undefined],
+    ] as const) {
+      await act(async () => {
+        settings.density = density;
+        changed.handler?.();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(document.documentElement.dataset.density).toBe(attribute);
+    }
+    act(() => {
+      root.unmount();
+    });
+  });
 });

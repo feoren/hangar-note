@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-note-symbol"
+description = "Enables the set_note_symbol command without any pre-configured scope."
+commands.allow = ["set_note_symbol"]
+
+[[permission]]
+identifier = "deny-set-note-symbol"
+description = "Denies the set_note_symbol command without any pre-configured scope."
+commands.deny = ["set_note_symbol"]

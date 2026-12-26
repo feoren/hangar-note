@@ -6,6 +6,7 @@
 
 pub mod access;
 pub mod after_start;
+pub mod attachments;
 pub mod bounds;
 pub mod branch;
 pub mod capture;
@@ -36,10 +37,12 @@ pub mod locked;
 pub mod marks;
 pub mod meta;
 pub mod naming;
+pub mod note_ask;
 pub mod note_chat;
 pub mod notes;
 pub mod notices;
 pub mod ocr_child;
+pub mod opened;
 pub mod palette;
 #[cfg(unix)]
 pub mod private_dirs;
@@ -50,14 +53,18 @@ pub mod recur;
 pub mod reminders;
 pub mod replies;
 pub mod requests;
+pub mod saved_searches;
+pub mod screen_clip;
 pub mod search_filters;
 pub mod service;
 pub mod sets;
 pub mod settings;
 pub mod snap;
+pub mod snippets;
 pub mod sync_root;
 pub mod tasks;
 pub mod templates;
+pub mod thumbs;
 pub mod to_hangar;
 pub mod ui;
 pub mod update;
@@ -91,6 +98,12 @@ const DEV_MARKS_FILE: &str = ".hangar-note-marks.json";
 const DEV_TEMPLATES_FILE: &str = ".hangar-note-templates.json";
 /// `sets.json` of a development root (ADR 0048), for the same reason.
 const DEV_SETS_FILE: &str = ".hangar-note-sets.json";
+/// `searches.json` of a development root (ADR 0061), for the same reason.
+const DEV_SEARCHES_FILE: &str = ".hangar-note-searches.json";
+/// `opened.json` of a development root (ADR 0073), for the same reason.
+const DEV_OPENED_FILE: &str = ".hangar-note-opened.json";
+/// `snippets.json` of a development root (ADR 0072), for the same reason.
+const DEV_SNIPPETS_FILE: &str = ".hangar-note-snippets.json";
 
 /// Hangar Note's local data folder, without Tauri (for the `capture` client): the one the app's
 /// setup resolves, so a debug client with [`access::DATA_ENV`] talks to the isolated app only.
@@ -149,6 +162,14 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
             root.path.join(DEV_TEMPLATES_FILE),
         ),
     };
+    let searches_path = match root.kind {
+        RootKind::Hangar => data_dir.join(saved_searches::SEARCHES_FILE),
+        RootKind::Development => root.path.join(DEV_SEARCHES_FILE),
+    };
+    let opened_path = match root.kind {
+        RootKind::Hangar => data_dir.join(opened::OPENED_FILE),
+        RootKind::Development => root.path.join(DEV_OPENED_FILE),
+    };
     let gate = AccessGate::open(root.clone());
     let writes = MetaWrites::for_access(gate.current() == Access::Writable);
     let store = NotesStore::new(&root.path, gate.writable_flag());
@@ -162,8 +183,19 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
             marks::MarkStore::open(&marks_path, writes),
             templates::TemplateStore::open(&templates_path, writes),
         )
-        .with_history(history::HistoryStore::open(&history_dir(root, data_dir))),
+        .with_history(history::HistoryStore::open(&history_dir(root, data_dir)))
+        .with_thumbnails(thumbs::ThumbStore::new(thumbs::thumbs_dir(root, data_dir)))
+        .with_saved_searches(saved_searches::SearchStore::open(&searches_path, writes))
+        .with_opened(opened::OpenedStore::open(&opened_path, writes)),
     )
+}
+
+/// Where the text snippets of `root` live (ADR 0072): beside the other data of this app's own.
+pub fn snippets_path(root: &NotesRoot, data_dir: &Path) -> PathBuf {
+    match root.kind {
+        RootKind::Hangar => data_dir.join(snippets::SNIPPETS_FILE),
+        RootKind::Development => root.path.join(DEV_SNIPPETS_FILE),
+    }
 }
 
 /// Where the desk sets of `root` live (ADR 0048): beside the other data of this app's own.
@@ -374,6 +406,22 @@ mod tests {
             .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
             .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
             .collect()
+    }
+
+    /// A development notes folder never shares its cache of thumbnails with the real app, whose
+    /// start would clear what it does not know.
+    #[test]
+    fn a_development_root_keeps_its_own_thumbnails() {
+        let dir = TempDir::new("thumbs-dev-root");
+        let root = |kind| NotesRoot {
+            path: dir.path().join("notes"),
+            kind,
+        };
+        let real = thumbs::thumbs_dir(&root(RootKind::Hangar), dir.path());
+        let development = thumbs::thumbs_dir(&root(RootKind::Development), dir.path());
+        assert_eq!(real, dir.path().join(thumbs::THUMBS_DIR));
+        assert_ne!(development, real);
+        assert_eq!(development.parent(), Some(dir.path()));
     }
 
     #[test]

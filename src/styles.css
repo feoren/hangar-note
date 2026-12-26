@@ -50,6 +50,17 @@
   --note-selection: rgb(90 169 255 / 30%);
   /* How much black the column of line numbers takes on over the note's color. */
   --number-shade: 35%;
+  /* The callouts' line, symbol and word (ADR 0078): 3 : 1 on every note color, callouts.test.ts. */
+  --callout-light-note: #0b5cab;
+  --callout-light-tip: #176429;
+  --callout-light-important: #6e3ab8;
+  --callout-light-warning: #7d4a00;
+  --callout-light-caution: #a8121b;
+  --callout-note: #79bdff;
+  --callout-tip: #6fd58a;
+  --callout-important: #c9a8ff;
+  --callout-warning: #f7b955;
+  --callout-caution: #ff948c;
   /* How much black a note color's edge takes on, for the color sets whose tinted surfaces it would
      not stand out from (appearance.ts). */
   --edge-shade: 0%;
@@ -122,6 +133,11 @@
   --shadow: rgb(31 35 40 / 18%);
   --note-selection: rgb(9 105 218 / 22%);
   --number-shade: 8%;
+  --callout-note: var(--callout-light-note);
+  --callout-tip: var(--callout-light-tip);
+  --callout-important: var(--callout-light-important);
+  --callout-warning: var(--callout-light-warning);
+  --callout-caution: var(--callout-light-caution);
   --swatch-border: #6e7781;
   --brand-n: #d98a14;
   --brand-mark: #8a6420;
@@ -700,6 +716,167 @@ kbd {
   color: var(--note-text);
 }
 
+/* A calm sticky note (ADR 0064, stickyCalm.ts): at rest only the note shows. The tools keep their
+   room and their place in the tab order and are only out of sight, so nothing moves when they
+   come. The bars at the foot rest on their own (`foot-rest`): the pointer brings them only where
+   they cover no text. What a person has to know stays: the title and the progress, the tabs, the "Shared" and
+   the lock, a chat that is open, a trouble of Hangar Drive, and every notice below the text. */
+.note > .note-head,
+.note > .note-tabs,
+.note > .cursor-footer {
+  transition:
+    background-color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out);
+}
+
+.note > .note-head > .icon-button,
+.note > .note-tabs > .icon-button {
+  transition:
+    background-color 120ms var(--ease-out),
+    transform 120ms var(--ease-out),
+    opacity 120ms var(--ease-out);
+}
+
+.note > .note-head > .drive-sign-wrap,
+.note > .note-tabs .note-tab-close,
+.note > .cursor-footer > *,
+.note > .format-slot > .format-bar {
+  transition: opacity 120ms var(--ease-out);
+}
+
+.note.calm > .note-head,
+.note.calm > .note-tabs,
+.note.foot-rest > .cursor-footer {
+  border-color: transparent;
+  background: var(--note-bg);
+}
+
+.note.calm > .note-head > .icon-button:not(.on, .stays),
+.note.calm > .note-head > .drive-sign-wrap:not(:has([data-sign="problem"])),
+.note.calm > .note-tabs > .icon-button,
+.note.calm > .note-tabs .note-tab-close,
+.note.foot-rest > .cursor-footer > *,
+.note.foot-rest > .format-slot > .format-bar {
+  opacity: 0;
+}
+
+/* Out of sight they take no press either: it is meant for the text. */
+.note.foot-rest > .cursor-footer,
+.note.foot-rest > .format-slot,
+.note.foot-rest > .format-slot > .format-bar {
+  pointer-events: none;
+}
+
+/* The Drive sign cuts its badge out of the color behind it. */
+.note.calm > .note-head .drive-sign-wrap {
+  --drive-ground: var(--note-bg);
+}
+
+/* The tools lie over the text's end, which has as much room below it, so at rest the note is used
+   down to its edge and nothing moves when they come. Not with a finger or a pen or in high
+   contrast, where they always stay, nor above a notice, the chat or the search. */
+.note.overlay:not(.rolled, :has(> .note-message, .note-chat, .cm-find)) {
+  --tools-height: 0px;
+
+  &:has(> .cursor-footer) {
+    --tools-height: 23px;
+  }
+
+  &[data-look="hangar"]:has(> .format-slot) {
+    --tools-height: 36px;
+  }
+
+  &[data-look="hangar"]:has(> .format-slot):has(> .cursor-footer) {
+    --tools-height: 59px;
+  }
+
+  & > .note-body {
+    margin-bottom: calc(-1 * var(--tools-height));
+  }
+
+  &[data-look="hangar"] .cm-content {
+    padding-bottom: calc(var(--tools-height) + 8px);
+  }
+
+  &[data-look="paper"] .cm-content {
+    padding-bottom: calc(var(--tools-height) + 60px);
+  }
+
+  & > .format-slot {
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  &[data-look="hangar"] > .format-slot {
+    position: relative;
+  }
+
+  &[data-look="hangar"] > .format-slot:empty::before {
+    content: none;
+  }
+
+  &:not(.foot-rest) > .format-slot > .format-bar {
+    pointer-events: auto;
+  }
+
+  & > .cursor-footer {
+    position: relative;
+    z-index: 1;
+  }
+
+  &.foot-rest > .cursor-footer {
+    background: transparent;
+  }
+}
+
+/* Out of sight, the buttons leave their room to a long title, unless one of them stays. */
+.note.calm
+  > .note-head:not(:has(> .icon-button.on, > .icon-button.stays, [data-sign]))
+  > .icon-button,
+.note.calm > .note-head > .note-head-unsaved + .icon-button:not(.on, .stays) {
+  margin-inline-start: -34px;
+}
+
+/* A save that takes long, at rest and under the pointer. */
+.note-head-unsaved {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 4px;
+  align-items: center;
+  min-width: 22px;
+  padding: 2px 4px;
+  overflow: hidden;
+  color: var(--note-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+
+  & > svg {
+    flex: none;
+  }
+}
+
+.note-head-unsaved-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Beside the buttons there is no room for its words in a narrow note; the sign has them as its
+   name and its tooltip. */
+@media (max-width: 379px) {
+  .note[data-look="hangar"]:not(.calm, .locked-sticky) .note-head-unsaved-text {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@media (max-width: 299px) {
+  .note:not(.calm) .note-head-unsaved-text {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
 .note-head-fill {
   flex: 1;
   align-self: stretch;
@@ -935,6 +1112,57 @@ kbd {
   background: color-mix(in srgb, var(--note-text) 12%, transparent);
 }
 
+/* The bar of a table's rows and columns (ADR 0060, editorTables.ts): quieter than the format
+   bar, placed beside the table. */
+.cm-table-bar {
+  position: fixed;
+  z-index: 19;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--note-muted) 35%, transparent);
+  border-radius: 8px;
+  background: var(--note-bg);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.16);
+  color: var(--note-muted);
+  animation: fade-in 120ms var(--ease-out);
+  user-select: none;
+}
+
+.cm-table-bar[hidden] {
+  display: none;
+}
+
+.cm-table-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cm-table-bar button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--note-text) 12%, transparent);
+  color: var(--note-text);
+}
+
+.cm-table-bar button:focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: -2px;
+  color: var(--note-text);
+}
+
+.cm-table-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* What the selection already has: filled and ringed, so the state is not told by color alone. */
 .cm-format-bar button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--note-text) 18%, transparent);
@@ -945,7 +1173,7 @@ kbd {
   opacity: 0.4;
 }
 
-/* The smallest sticky note is 200 px wide (bounds.rs): all seven buttons still fit in one row. */
+/* The smallest sticky note is 200 px wide (bounds.rs): all eight buttons still fit in one row. */
 @media (max-width: 260px) {
   .cm-format-bar {
     gap: 0;
@@ -953,7 +1181,7 @@ kbd {
   }
 
   .cm-format-bar button {
-    width: 26px;
+    width: 23px;
     height: 28px;
   }
 }
@@ -1431,6 +1659,89 @@ kbd {
   color: var(--note-muted);
   font-size: 0.9em;
   font-style: italic;
+}
+
+/* An attached file (ADR 0065): one quiet card in the editor, the preview and on paper. Its colors
+   come from the note's own, so it sits on a colored sticky note as on the notes area. */
+.note-file {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.note-preview .note-file {
+  margin-block: 2px;
+}
+
+.note-file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.4;
+  text-align: start;
+}
+
+button.note-file-card {
+  cursor: pointer;
+}
+
+button.note-file-card:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+button.note-file-card:disabled {
+  cursor: default;
+}
+
+.note-file-icon {
+  flex: none;
+  color: var(--note-muted);
+}
+
+.note-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-file-meta {
+  flex: none;
+  color: var(--note-muted);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.note-file-missing {
+  border-style: dashed;
+  background: transparent;
+}
+
+.cm-content .cm-note-file {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  white-space: normal;
+}
+
+/* Alone on its line the card takes the line's width without adding to it: a long name is cut with
+   an ellipsis instead of widening a sticky note past its window. */
+.cm-content .cm-note-file-alone {
+  width: 0;
+  min-width: 100%;
+  padding: 2px 0;
+}
+
+.cm-content .cm-note-file:not(.cm-note-file-alone) .note-file-name {
+  max-width: 12em;
 }
 
 /* Below its line in the editor. Padding, not margin: the editor measures a block without margins. */
@@ -1985,7 +2296,7 @@ kbd {
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--d-nav-item, 36px);
   padding: 0 10px;
   border: 0;
   border-radius: var(--row-radius);
@@ -2000,6 +2311,7 @@ kbd {
 }
 
 .nav-item[aria-current="page"],
+.nav-item[aria-current="true"],
 .nav-item[aria-pressed="true"] {
   background: var(--selected);
   font-weight: 600;
@@ -2040,14 +2352,14 @@ kbd {
 /* Every section heading alike: the same size, tone, height and room above it. */
 .nav-section,
 .nav-section-row {
-  margin: 18px 0 4px;
+  margin: var(--d-nav-section-gap, 18px) 0 4px;
 }
 
 .nav-section {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: var(--d-nav-section, 28px);
   padding: 0 10px;
   color: var(--muted);
   font-size: 12px;
@@ -2065,7 +2377,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 28px;
+  min-height: var(--d-nav-section, 28px);
 }
 
 .nav-section-row .nav-section {
@@ -2117,7 +2429,7 @@ kbd {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 30px;
+  height: var(--d-color, 30px);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -2234,7 +2546,7 @@ kbd {
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  height: 28px;
+  height: var(--d-pill, 28px);
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -2326,6 +2638,18 @@ kbd {
   background: transparent;
   color: var(--text);
   font: inherit;
+}
+
+.nav-search-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+}
+
+.nav-search-rename .nav-rename {
+  flex: none;
+  width: 100%;
 }
 
 .nav-field-error {
@@ -3324,6 +3648,78 @@ kbd {
   white-space: nowrap;
 }
 
+/* Naming a search (ADR 0061), where the filter words would be. */
+.save-search {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: var(--row-inset);
+  left: var(--row-inset);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--text);
+}
+
+.layout-paper .save-search {
+  right: auto;
+  width: min(420px, calc(100% - 2 * var(--row-inset)));
+}
+
+.save-search-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.save-search-label .nav-rename {
+  flex: none;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.save-search-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.save-search-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.search-save[aria-disabled="true"] {
+  color: var(--accent);
+  cursor: default;
+}
+
+/* A narrow search with text in it (ADR 0061): the magnifier and part of the buttons' width go to
+   the text, so the bookmark beside the clear button does not squeeze it away. */
+@container (max-width: 520px) {
+  .search:has(.search-save) > svg {
+    display: none;
+  }
+
+  .search:has(.search-save) .icon-button {
+    width: 24px;
+  }
+
+  .search-save + .search-clear {
+    margin-inline-start: -8px;
+  }
+}
+
 .quick-search-list.filter-list {
   margin-bottom: 6px;
   padding-bottom: 6px;
@@ -3422,6 +3818,116 @@ kbd {
   margin-top: 14px;
 }
 
+/* The introduction (ADR 0064, Intro.tsx): three steps in place of the empty state, each with its
+   button at the end of the row, below the words where the room is narrow. */
+.intro {
+  container-type: inline-size;
+  flex: 1;
+  width: 100%;
+  max-width: 640px;
+  margin: auto;
+  padding: var(--space-3);
+  overflow-y: auto;
+  color: var(--text);
+}
+
+.hangar-editor > .intro {
+  flex: 0 1 auto;
+}
+
+.intro h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.intro-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.intro-step {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  padding: var(--space-2) 0;
+}
+
+.intro-step + .intro-step {
+  border-top: 1px solid var(--border);
+}
+
+.intro-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.intro-words h3 {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.intro-words p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+@container (max-width: 480px) {
+  .intro-step {
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .intro-step > button {
+    grid-column: 2;
+    justify-self: start;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
+.intro-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-1);
+}
+
+/* Its words stay in a narrow window too, where a ghost button shrinks to an icon. */
+.intro-foot > .ghost-button {
+  width: auto;
+  margin-inline-start: -12px;
+  padding: 0 12px;
+}
+
+/* In line with the words above it: its box has 8 px at either side. */
+.intro-foot > .import-hint,
+.layout-hangar .import-hint {
+  margin-inline: -8px;
+  text-align: start;
+}
+
+.keys-dialog.wide {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.keys-dialog .keys-box:has(.intro-steps) {
+  container-type: inline-size;
+}
+
 .welcome-mark {
   position: relative;
   width: 48px;
@@ -3471,6 +3977,47 @@ kbd {
   gap: var(--row-gap);
 }
 
+/* The group headings of the list (ADR 0061): quiet, the first one's line holds the order. */
+.note-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--d-head, 28px);
+  padding: var(--d-group-pad, 10px) 6px 0 16px;
+}
+
+.note-group:first-child {
+  padding-top: 0;
+}
+
+.note-group-head {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-sort {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--d-head, 28px);
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.list-sort:hover {
+  color: var(--text);
+}
+
 .note-item {
   position: relative;
   border-radius: var(--row-radius);
@@ -3479,8 +4026,8 @@ kbd {
 /* The note's color as a thin edge (colors.ts keeps it at 3 : 1 on every surface). */
 .note-item::before {
   position: absolute;
-  top: 12px;
-  bottom: 12px;
+  top: var(--d-edge, 12px);
+  bottom: var(--d-edge, 12px);
   left: 6px;
   width: 3px;
   border-radius: 2px;
@@ -3492,10 +4039,10 @@ kbd {
 .note-row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--d-row-gap, 2px);
   width: 100%;
-  min-height: 56px;
-  padding: 9px 10px 9px 16px;
+  min-height: var(--d-row, 56px);
+  padding: var(--d-row-pad, 9px) 10px var(--d-row-pad, 9px) 16px;
   border: 0;
   border-radius: var(--row-radius);
   background: transparent;
@@ -3505,7 +4052,7 @@ kbd {
 
 .note-row.one-line,
 .layout-hangar .note-row.one-line {
-  min-height: 34px;
+  min-height: var(--d-row-one, 34px);
 }
 
 .note-row:focus-visible {
@@ -3624,6 +4171,18 @@ kbd {
 
 .note-progress.complete {
   color: var(--accent);
+}
+
+/* The share of ticked tasks; a finished list shows a check mark in its place. */
+.note-progress-bar {
+  width: 24px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    currentColor var(--done),
+    color-mix(in srgb, currentColor 25%, transparent) var(--done)
+  );
 }
 
 /* The row's tools: on hover and on keyboard focus, never the only way (the row also has its
@@ -3756,9 +4315,13 @@ kbd {
 /* ---- The open note, read like a page ---- */
 
 .note-pane {
-  /* The page: as wide as the room allows up to a comfortable measure, centered beyond it. */
-  --page-max: 960px;
+  /* The page (ADR 0063): lines of about 80 characters, whatever the size of the text, centered in
+     a wider room. What needs more (a table, code) may reach into the free room at its end. */
+  --note-size: calc(15px * var(--note-scale, 1));
+  --measure: calc(44 * var(--note-size));
   --page-pad: clamp(20px, 3vw, 48px);
+  /* The column of the outline, once the note has one and the room for it. */
+  --outline-room: 0px;
   --note-bg: var(--bg);
   --note-head: var(--hover);
   --note-text: var(--text);
@@ -3805,7 +4368,7 @@ kbd {
   align-items: center;
   gap: 4px;
   min-height: 52px;
-  padding: 10px 12px 0 max(var(--page-pad), calc((100% - var(--page-max)) / 2 + var(--page-pad)));
+  padding: 10px 12px 0 max(var(--page-pad), calc((100% - var(--measure)) / 2));
 }
 
 .note-bar .icon-button,
@@ -3839,13 +4402,147 @@ kbd {
 }
 
 /* As wide and at least as high as its pane, so the column of line numbers can be drawn on it from
-   edge to edge; its padding centers the text beyond the measure. */
+   edge to edge; its padding centers the text beyond the measure, further left only where the
+   outline needs its column. `--pane` is the pane's room without its scrollbar (pageRoom.ts). */
 .note-page {
-  --page-inset: max(var(--page-pad), calc((100% - var(--page-max)) / 2 + var(--page-pad)));
+  --page-start: max(
+    var(--page-pad),
+    min(
+      (var(--pane, 100%) - var(--measure)) / 2,
+      var(--pane, 100%) - var(--measure) - var(--outline-room)
+    )
+  );
+  --page-end: max(
+    var(--page-pad),
+    var(--outline-room),
+    calc(var(--pane, 100%) - var(--page-start) - var(--measure))
+  );
+  /* How far a wide table or code reaches beyond the text. */
+  --beyond: calc(var(--page-end) - max(var(--page-pad), var(--outline-room)));
   position: relative;
   isolation: isolate;
   min-height: 100%;
-  padding: 12px var(--page-inset) 32px;
+  padding: 12px var(--page-end) 32px var(--page-start);
+}
+
+/* Beside the text, a press goes into it (editor.ts, `pressBeside`). */
+.note-page:has(> .note-editor:not([hidden])) {
+  cursor: text;
+}
+
+.note-page > :not(.note-editor) {
+  cursor: auto;
+}
+
+/* ---- The outline: the headings at the page's edge (ADR 0063, NoteOutline.tsx) ----
+   It stays in sight while the text scrolls and leaves the room around it to the text. */
+.note-outline {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: none;
+  width: var(--outline-room);
+  pointer-events: none;
+}
+
+.note-outline-box {
+  /* The height of the search bar, below which it begins while that is open. */
+  --find-room: 0px;
+
+  position: sticky;
+  top: calc(14px + var(--find-room));
+  box-sizing: border-box;
+  max-height: calc(100vh - 160px - var(--find-room));
+  margin-inline: 12px 10px;
+  padding: 2px;
+  overflow: hidden auto;
+  pointer-events: auto;
+  scrollbar-width: thin;
+}
+
+.note-page:has(.cm-find) .note-outline-box {
+  --find-room: 39px;
+}
+
+/* With the second row, for replacing. */
+.note-page:has(.cm-find-row + .cm-find-row:not([hidden])) .note-outline-box {
+  --find-room: 73px;
+}
+
+.note-outline ul {
+  margin: 0;
+  padding: 0;
+  border-inline-start: 1px solid color-mix(in srgb, var(--note-muted) 30%, transparent);
+  list-style: none;
+}
+
+.note-outline button {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 8px 4px 12px;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  background: transparent;
+  color: var(--note-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.note-outline button[data-depth="1"] {
+  padding-inline-start: 24px;
+}
+
+.note-outline button[data-depth="2"] {
+  padding-inline-start: 36px;
+}
+
+.note-outline button[data-depth="3"] {
+  padding-inline-start: 48px;
+}
+
+.note-outline button > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.note-outline button:hover {
+  background: color-mix(in srgb, var(--note-text) 7%, transparent);
+  color: var(--note-text);
+}
+
+.note-outline button:focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: -2px;
+}
+
+.note-outline button[aria-current] {
+  color: var(--note-text);
+  font-weight: 600;
+}
+
+.note-outline button[aria-current]::before {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-start: -1px;
+  width: 2px;
+  background: var(--note-accent);
+  content: "";
+}
+
+:where(.note-body[data-wide]) > .note-page:has(> .note-outline) {
+  --outline-room: 224px;
+}
+
+:where(.note-body[data-wide]) > .note-page > .note-outline {
+  display: block;
 }
 
 /* The column of line numbers (lineNumberColumn.ts): a darker surface with a line at its end. */
@@ -3860,8 +4557,7 @@ kbd {
    a wide room stays free at the end. 51 px is the column with its four digits, until it is measured. */
 .note-page[data-numbered]:not(:has(> .note-preview)) {
   --text-start: calc(var(--number-column, 51px) + 12px);
-  padding-inline: var(--text-start)
-    max(var(--page-pad), calc(100% - var(--text-start) - var(--page-max) + 2 * var(--page-pad)));
+  --page-start: var(--text-start);
 }
 
 .note-page[data-numbered]:not(:has(> .note-preview))::before {
@@ -3942,7 +4638,22 @@ kbd {
 /* The editor grows with its text; the page scrolls as one, title included. */
 .notes-area .note-editor .cm-editor {
   height: auto;
-  font-size: calc(15px * var(--note-scale, 1));
+  font-size: var(--note-size);
+}
+
+/* As wide as the page, whatever stands in it. */
+.note-page .cm-content {
+  min-width: 0;
+}
+
+/* Wide tables and long lines of code take the free room beside the text before they scroll or
+   wrap; what is narrower than the text is as wide as the text. */
+.note-page .cm-content > :is(.cm-table-block, .cm-code-block),
+.note-page > .note-preview > :is(.md-table, .md-code, pre) {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: calc(100% + var(--beyond));
 }
 
 .notes-area .note-editor .cm-scroller {
@@ -3957,7 +4668,7 @@ kbd {
 
 .note-preview {
   padding: 0 0 40px;
-  font-size: calc(15px * var(--note-scale, 1));
+  font-size: var(--note-size, calc(15px * var(--note-scale, 1)));
   line-height: 1.6;
   outline: none;
   overflow-wrap: anywhere;
@@ -4022,6 +4733,81 @@ kbd {
   padding-inline-start: 10px;
   border-inline-start: 3px solid var(--border);
   color: var(--muted);
+}
+
+/* Callouts (ADR 0078): line, symbol and word in the kind's color, the text in the note's own. */
+.note-preview blockquote.md-callout {
+  --callout: var(--callout-note);
+  padding: 6px 10px;
+  border-inline-start-color: var(--callout);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--callout) 9%, transparent);
+  color: inherit;
+}
+
+.note-preview .md-callout-tip.md-callout {
+  --callout: var(--callout-tip);
+}
+
+.note-preview .md-callout-important.md-callout {
+  --callout: var(--callout-important);
+}
+
+.note-preview .md-callout-warning.md-callout {
+  --callout: var(--callout-warning);
+}
+
+.note-preview .md-callout-caution.md-callout {
+  --callout: var(--callout-caution);
+}
+
+.note-preview .md-callout > :first-child {
+  margin-block-start: 0;
+}
+
+.note-preview .md-callout > :last-child {
+  margin-block-end: 0;
+}
+
+.note-preview .md-callout-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--callout);
+  font-weight: 700;
+}
+
+/* Tables (ADR 0060): quiet lines in the note's own tones; a wide one scrolls sideways. */
+.note-preview .md-table {
+  max-width: 100%;
+  margin: 0.8em 0;
+  overflow-x: auto;
+}
+
+.note-preview table {
+  border-collapse: collapse;
+}
+
+.note-preview th,
+.note-preview td {
+  min-width: 4ch;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--note-text) 18%, transparent);
+  text-align: start;
+  vertical-align: top;
+}
+
+.note-preview th {
+  background: color-mix(in srgb, var(--note-text) 7%, transparent);
+  font-weight: 600;
+}
+
+.note-preview .md-align-center {
+  text-align: center;
+}
+
+.note-preview .md-align-right {
+  text-align: end;
 }
 
 .note-preview .md-link {
@@ -5183,6 +5969,332 @@ p.to-hangar-line {
   opacity: 0.6;
 }
 
+/* ---- "Today" and the calendar (ADR 0062) ---- */
+
+.day-wrap {
+  container-type: inline-size;
+}
+
+.day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 8px 12px;
+}
+
+.day-date {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.day-daily {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.day-free {
+  margin: 0 8px 16px;
+  color: var(--muted);
+}
+
+.day-item,
+.day-note {
+  position: relative;
+  padding-inline-start: 16px;
+}
+
+.day-item::before,
+.day-note::before {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 6px;
+  width: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
+  content: "";
+}
+
+.day-item-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.day-item-note {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-note {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding-block: 5px;
+  padding-inline-end: 8px;
+  border: 0;
+  border-radius: var(--row-radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.day-note:hover {
+  background: var(--hover);
+}
+
+.day-note-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day-note:focus-visible,
+.cal-day:focus-visible,
+.cal-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cal-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.cal-month {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cal-next svg {
+  transform: scaleX(-1);
+}
+
+.cal-grid {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
+  user-select: none;
+}
+
+.cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.cal-week + .cal-week {
+  border-top: 1px solid var(--border);
+}
+
+.cal-weekday {
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cal-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 92px;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.cal-cell + .cal-cell {
+  border-inline-start: 1px solid var(--border);
+}
+
+.cal-cell.is-selected {
+  background: var(--selected);
+}
+
+.cal-cell.is-target {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.cal-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cal-day {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cal-cell.is-outside .cal-day {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.cal-cell.is-today .cal-day {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  opacity: 1;
+}
+
+.cal-daily {
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.cal-task,
+.cal-more {
+  flex: none;
+  min-width: 0;
+  padding: 1px 4px 1px 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cal-task {
+  border-inline-start: 3px solid color-mix(in srgb, #000 var(--edge-shade), var(--note-edge));
+  touch-action: none;
+}
+
+.cal-task.is-overdue {
+  color: var(--danger);
+}
+
+.cal-task.is-done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.cal-time {
+  margin-inline-end: 4px;
+  color: var(--muted);
+}
+
+.cal-more {
+  background: none;
+  color: var(--muted);
+}
+
+.cal-grid.is-moving,
+.cal-grid.is-moving * {
+  cursor: grabbing;
+}
+
+.cal-dots {
+  display: none;
+}
+
+.cal-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* A note of the day: a square in outline, so it reads apart from a task without its color. */
+.cal-dot.is-note {
+  border: 1px solid var(--muted);
+  border-radius: 1px;
+  background: none;
+}
+
+.cal-dot.is-overdue {
+  background: var(--danger);
+}
+
+.cal-carry {
+  margin: 8px;
+  color: var(--accent);
+}
+
+.cal-carry:empty {
+  margin-block: 0 8px;
+}
+
+.cal-hint {
+  margin: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* A narrow window: dots in the month, the tasks in the chosen day's list. */
+@container (max-width: 560px) {
+  .cal-cell {
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .cal-cell-head {
+    justify-content: center;
+    gap: 1px;
+  }
+
+  .cal-weekday {
+    padding-inline: 0;
+    text-align: center;
+  }
+
+  .cal-task,
+  .cal-more,
+  .cal-daily {
+    display: none;
+  }
+
+  .cal-dots {
+    display: flex;
+    gap: 3px;
+  }
+}
+
 /* ---- Earlier versions (ADR 0019): the list beside the chosen version, stacked when narrow ---- */
 
 .versions-layout {
@@ -6217,11 +7329,17 @@ pre.versions-text {
 
 /* Cards are slips apart, so they keep a gap where hangar's rows touch (--row-gap); it is the same
    inset as the edges, one even rhythm. */
+.paper-order {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
 .paper-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: var(--row-inset);
+  gap: var(--d-grid-gap, var(--row-inset));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -6335,8 +7453,8 @@ pre.versions-text {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px 16px 10px;
+  gap: var(--d-card-gap, 6px);
+  padding: var(--d-card-pad-y, 16px) var(--d-card-pad-x, 16px) var(--d-card-pad-end, 10px);
   overflow: hidden;
   border-radius: 14px;
   background: var(--note-bg);
@@ -6465,7 +7583,7 @@ pre.versions-text {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
+  min-height: var(--d-card-task, 32px);
   cursor: pointer;
   pointer-events: auto;
 }
@@ -6623,9 +7741,8 @@ pre.versions-text {
   overflow: auto;
 }
 
-/* hangar's page (`.hangar-editor .note-page`): its --page-pad and 14 px above, 24 px below. */
+/* As hangar's page (`.hangar-editor .note-page`): 14 px above, 24 px below. */
 .paper-sheet .note-page {
-  --page-inset: var(--page-pad);
   padding-block: 14px 24px;
 }
 
@@ -6769,9 +7886,9 @@ pre.versions-text {
 }
 
 .layout-hangar .note-row {
-  min-height: 52px;
-  padding: 7px 10px 7px 16px;
-  gap: 1px;
+  min-height: var(--d-row-hangar, 52px);
+  padding: var(--d-row-hangar-pad, 7px) 10px var(--d-row-hangar-pad, 7px) 16px;
+  gap: var(--d-row-hangar-gap, 1px);
   transition: background-color 100ms var(--ease-out);
 }
 
@@ -6780,8 +7897,8 @@ pre.versions-text {
 }
 
 .layout-hangar .note-item::before {
-  top: 9px;
-  bottom: 9px;
+  top: var(--d-edge-hangar, 9px);
+  bottom: var(--d-edge-hangar, 9px);
   left: 5px;
 }
 
@@ -6980,8 +8097,8 @@ pre.versions-text {
   padding-block: 14px 24px;
 }
 
-.layout-hangar .note-editor .cm-editor {
-  font-size: calc(14px * var(--note-scale, 1));
+.layout-hangar .note-pane {
+  --note-size: calc(14px * var(--note-scale, 1));
 }
 
 .hangar-keys {
@@ -7021,8 +8138,10 @@ pre.versions-text {
   pointer-events: none;
 }
 
+/* As high without the bar as with it, so the text and the notice stay where they are. */
 .note[data-look="paper"]:has(> .note-message) .format-slot {
   position: static;
+  min-height: 50px;
   padding: 6px 0;
 }
 
@@ -7059,8 +8178,24 @@ pre.versions-text {
   padding: 0 2px 0 12px;
 }
 
+.note-head-title + .shared-badge {
+  margin-inline-start: 6px;
+}
+
+/* Where the header gets too narrow, the title gives way first, then the badge, and "Not saved"
+   (`.note-head-unsaved`) and the buttons last: factors so far apart that the next one loses not
+   even part of a pixel, which would already cut its text. */
+.note-head > .shared-badge {
+  display: block;
+  flex: 0 100000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note-head-title {
-  flex: 1;
+  flex: 0 1000000000 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--note-text);
@@ -7110,7 +8245,7 @@ pre.versions-text {
   height: 100%;
   padding: 0 4px;
   background: var(--note-head);
-  animation: none;
+  animation: fade-in 120ms var(--ease-out);
 }
 
 .format-saved {
@@ -7121,6 +8256,14 @@ pre.versions-text {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* On the narrowest note the buttons need the room: a failed save has its notice, one that takes
+   long its mark in the header. */
+@media (max-width: 259px) {
+  .format-saved {
+    display: none;
+  }
 }
 
 .format-saved.unsaved {
@@ -7193,6 +8336,80 @@ pre.versions-text {
   .note-bar .bar-divider {
     display: none;
   }
+}
+
+/* ---- The focus mode (ADR 0063): the open note alone ----
+   Its head stays as a quiet strip with what may not go missing: the title where it stands nowhere
+   else, "Not saved", the lock and the way back. Notices, a held draft, the warnings of a locked
+   note and an open chat keep their places. */
+.focus-leave {
+  margin-inline-start: auto;
+}
+
+.notes-shell[data-focus] :is(.shell-side, .edge-toggle, .list-pane, .list-resize),
+/* While words are being dictated the way to stop it stays. */
+.notes-shell[data-focus] .cursor-footer:not(:has(.dictation-button:is([aria-pressed="true"], :disabled))),
+.notes-shell[data-focus] .note-outline,
+.notes-shell[data-focus] .paper-room,
+.notes-shell[data-focus]
+  :is(.hangar-head, .sheet-head, .note-bar, .shared-page-head)
+  > :not(
+    .focus-leave,
+    .hangar-title,
+    .hangar-rename,
+    .note-unsaved,
+    .shared-save-state,
+    .dictation-button[aria-pressed="true"],
+    .locked-sign,
+    .locked-crumb
+  ) {
+  display: none;
+}
+
+.notes-shell[data-focus] .note-page {
+  --outline-room: 0px;
+}
+
+/* The text says it already. */
+.notes-shell[data-focus] .note-pane:not(.framed) .hangar-title:not([data-own]) {
+  visibility: hidden;
+}
+
+/* One column for the note, whatever the layout had. */
+.notes-shell[data-focus] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.notes-shell[data-focus] .notes-area:is(.layout-hangar, .layout-hangar-narrow) {
+  grid-template-areas: "note";
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.notes-shell[data-focus] .note-pane {
+  grid-area: note;
+}
+
+.notes-shell[data-focus]
+  :is(.hangar-head, .sheet-head, .note-bar, .shared-page-head):not(:has(.hangar-rename)) {
+  min-height: 44px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.notes-shell[data-focus] .hangar-editor[data-tint="calm"]::before,
+.notes-shell[data-focus] .layout-hangar-narrow .note-pane[style]::before {
+  display: none;
+}
+
+/* The sheet becomes the page of the window. */
+.notes-shell[data-focus] .paper-sheet {
+  inset: 0;
+  width: auto;
+  border-radius: 0;
+  box-shadow: none;
+  translate: none;
+  animation: none;
 }
 
 /* Reduced motion: only opacity, 80 ms at most, no scaling. */
@@ -7463,6 +8680,177 @@ pre.versions-text {
   box-shadow: none;
 }
 
+/* ---- The command search (ADR 0059) ---- */
+
+/* Near the top, so the field stays where it is while the list grows and shrinks below it. */
+.command-palette {
+  width: min(560px, calc(100vw - 24px));
+  max-width: none;
+  margin: min(12vh, 96px) auto 0;
+  padding: 0;
+  overflow: visible;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  color: var(--text);
+  box-shadow: 0 16px 48px var(--shadow);
+}
+
+.command-palette::backdrop {
+  background: var(--scrim);
+}
+
+.command-box {
+  display: flex;
+  flex-direction: column;
+  max-height: min(480px, calc(88vh - 24px));
+  overflow: hidden;
+  border-radius: 11px;
+}
+
+/* The focus never leaves the field, so its ring is a line in the accent color below it. */
+.command-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--accent);
+  box-shadow: 0 1px 0 var(--accent);
+  color: var(--muted);
+}
+
+.command-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.command-field input::placeholder {
+  color: var(--muted);
+}
+
+.command-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px var(--row-inset);
+  scroll-padding: 30px 0 6px;
+}
+
+.command-list[hidden] {
+  display: none;
+}
+
+.command-heading {
+  margin: 0;
+  padding: 8px 8px 4px;
+  /* The open note's title may be long. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.command-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: var(--row-radius);
+  cursor: pointer;
+}
+
+.command-row[aria-selected="true"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.command-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  color: var(--muted);
+}
+
+.command-icon .swatch-dot {
+  width: 14px;
+  height: 14px;
+}
+
+.command-icon .menu-dot {
+  margin: 0;
+}
+
+.command-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-check {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent);
+}
+
+.command-row.danger .command-label,
+.command-row.danger .command-icon {
+  color: var(--error);
+}
+
+.command-none {
+  margin: 0;
+  padding: 20px 16px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.command-none:empty {
+  padding: 0;
+}
+
+.command-foot {
+  flex: none;
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The paper look keeps its softer corners on the chosen row. */
+.command-palette[data-look="paper"] .command-row {
+  border-radius: var(--radius);
+}
+
+.command-palette[data-look="paper"] .command-row[aria-selected="true"] {
+  box-shadow: none;
+}
+
+/* Windows' contrast themes drop the backgrounds: the choice gets a frame. */
+@media (forced-colors: active) {
+  .command-row[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* ---- Shared project notes (ADR 0021) ---- */
 
 /* The "Shared" group under the project's private notes (SharedGroup.tsx): a quiet heading with a
@@ -7530,7 +8918,7 @@ p.shared-line {
 }
 
 .shared-list .note-row {
-  min-height: 44px;
+  min-height: var(--d-row-shared, 44px);
 }
 
 /* A team note still sealed with an old key: a quiet second line under its title. */
@@ -8216,6 +9604,34 @@ p.shared-line {
   font-size: 12.5px;
 }
 
+.locked-cover .locked-problem {
+  margin: 0;
+}
+
+/* Without a problem its line stays for screen readers and takes back the gap above it. */
+.locked-cover .locked-problem:empty {
+  margin-top: -8px;
+}
+
+/* In some languages the words are longer than the smallest window. */
+.locked-cover button {
+  max-width: 100%;
+  padding-block: 4px;
+  white-space: normal;
+}
+
+/* In a low window the words and the button come before the picture. */
+@media (max-height: 200px) {
+  .locked-cover:has(.locked-cover-line, .locked-problem:not(:empty)) {
+    gap: 6px;
+    padding-block: 0 6px;
+  }
+
+  .locked-cover:has(.locked-cover-line, .locked-problem:not(:empty)) svg {
+    display: none;
+  }
+}
+
 /* Printing a note (ADR 0037, printNote.ts). The sheet sits at the end of <body> and never shows on
    screen; while the root carries .print-note, the paper holds the sheet and nothing else. Paper is
    light whatever theme the window shows: the sheet sets the light theme's values (above) on the
@@ -8387,6 +9803,96 @@ p.shared-line {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---- The small picture of a note (ADR 0080) ------------------------------------------------- */
+
+.note-row.has-picture {
+  position: relative;
+  padding-inline-end: 56px;
+}
+
+/* The title has the room first: where the time does not fit beside it, it takes its own line.
+   A progress keeps its count and gives up its bar, so it does not cost such a line. */
+.note-row.has-picture:not(.one-line) .note-row-head {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 0;
+}
+
+.note-row.has-picture:not(.one-line) .note-row-title {
+  flex: 1 1 8em;
+}
+
+.note-row.has-picture .note-progress-bar {
+  display: none;
+}
+
+/* Where it takes its own line after all, the three lines stay within a plain row's height. */
+.note-row.has-picture:not(.one-line) {
+  justify-content: center;
+  gap: 0;
+  padding-block: 2px;
+}
+
+.note-row.has-picture:not(.one-line) .note-row-meta {
+  height: 14px;
+}
+
+.note-picture,
+.card-picture {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--row-radius);
+}
+
+/* A light ground in both schemes, so a dark drawing with nothing behind it can be seen; a photo
+   covers it. A file that cannot be read leaves its place empty. */
+.note-picture:has(> img),
+.card-picture:has(> img) {
+  background: #f4f3ef;
+}
+
+.note-picture > img,
+.card-picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.note-picture {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: calc(50% - 20px);
+  width: 40px;
+  height: 40px;
+}
+
+.note-row.one-line.has-picture {
+  padding-inline-end: 40px;
+}
+
+.note-row.one-line .note-picture {
+  top: calc(50% - 12px);
+  width: 24px;
+  height: 24px;
+}
+
+.card-picture {
+  position: absolute;
+  inset-inline-end: var(--d-card-pad-x, 16px);
+  top: calc(var(--d-card-pad-y, 16px) - 2px);
+  width: 48px;
+  height: 48px;
+  /* The title's hit area lies above the whole card; the picture is part of it. */
+  pointer-events: none;
+}
+
+/* The title keeps beside the picture, and the text starts below it. */
+.card h2:has(+ .card-picture) {
+  min-height: 46px;
+  padding-inline-end: 58px;
+}
+
 /* The percentage after a change of the text size; empty, it takes no room. */
 .text-size-note {
   position: fixed;
@@ -8439,6 +9945,12 @@ p.shared-line {
     --note-text: #1f2328;
     --note-muted: #59636e;
     --note-accent: #1f2328;
+    --callout-note: var(--callout-light-note);
+    --callout-tip: var(--callout-light-tip);
+    --callout-important: var(--callout-light-important);
+    --callout-warning: var(--callout-light-warning);
+    --callout-caution: var(--callout-light-caution);
+    print-color-adjust: exact;
     display: block;
     color: #1f2328;
     background: #ffffff;
@@ -8490,6 +10002,16 @@ p.shared-line {
   .print-sheet blockquote,
   .print-sheet tr {
     break-inside: avoid;
+  }
+
+  /* Paper cannot scroll: a wide table shrinks and wraps its cells. */
+  .print-sheet .md-table {
+    overflow: visible;
+  }
+
+  .print-sheet th,
+  .print-sheet td {
+    border-color: #d0d7de;
   }
 
   /* Long lines of code wrap on paper instead of running off the page; a long block may still
@@ -9870,4 +11392,934 @@ p.shared-line {
   .note:has(.note-chat:not([hidden])) > .cursor-footer {
     display: none;
   }
+}
+
+/* ---- Text snippets in the settings (ADR 0072) ---- */
+
+.snippets {
+  align-items: flex-start;
+}
+
+.snippets .field-hint {
+  margin: 0;
+}
+
+.snippet-list {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 2px;
+  max-width: 520px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.snippet-row,
+.snippet-example p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.snippet-example {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.snippet-example p {
+  margin: 0;
+}
+
+.snippet-key {
+  flex: none;
+  max-width: 14ch;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snippet-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snippet-form {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 10px;
+  max-width: 520px;
+}
+
+.snippet-key-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.snippet-form input,
+.snippet-form textarea {
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.snippet-form input {
+  width: 100%;
+  max-width: 240px;
+  height: 32px;
+}
+
+.snippet-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.snippet-form input:focus,
+.snippet-form textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.snippet-form .field-hint {
+  margin: 0;
+}
+
+.snippet-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---- Show again later (ADR 0074) ---- */
+
+.snooze-note {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snooze-choices {
+  display: grid;
+  gap: 6px;
+}
+
+.snooze-choice {
+  justify-content: space-between;
+  min-height: 40px;
+}
+
+.snooze-day {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The icon alone, so the title keeps its room; a note that is back stands out. */
+.note-row-later.back {
+  color: var(--accent);
+}
+
+.later-row {
+  flex-wrap: wrap;
+}
+
+.later-row .trash-text {
+  flex: 1 1 220px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.later-row .note-row-title {
+  max-width: 100%;
+}
+
+.later-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---- Clean up (ADR 0073) ---- */
+
+.cleanup-section {
+  margin-bottom: 24px;
+}
+
+.cleanup-section > .due-heading,
+.cleanup-section > .field-hint {
+  margin-inline: 8px;
+}
+
+.cleanup-section > .field-hint {
+  margin-bottom: 8px;
+}
+
+.cleanup-count {
+  font-weight: 400;
+}
+
+.cleanup-row {
+  gap: 10px;
+}
+
+.cleanup-row input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.cleanup-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cleanup-row input:not(:disabled),
+.cleanup-row input:not(:disabled) + .cleanup-text {
+  cursor: pointer;
+}
+
+.cleanup-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cleanup-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cleanup-flag {
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  line-height: 18px;
+}
+
+.cleanup-flag.newest {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cleanup-group {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cleanup-compare {
+  margin: 4px 16px 0;
+  font-size: 12px;
+}
+
+.cleanup-compare summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cleanup-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cleanup-previews figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.cleanup-previews figcaption {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cleanup-previews pre {
+  max-height: 180px;
+  margin: 4px 0 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cleanup-more {
+  margin: 8px;
+}
+
+.cleanup-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.cleanup-foot:empty {
+  display: none;
+}
+
+.cleanup-foot p {
+  margin: 0;
+}
+
+.cleanup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cleanup-actions p {
+  flex: 1 1 200px;
+}
+
+/* ---- Notes side by side (NotePanes.tsx, ADR 0071), after Hangar's snap layouts ---- */
+
+/* One note fills its column as ever; beside others each is a framed card with a gap around it. */
+.note-panes {
+  position: relative;
+  display: flex;
+  grid-area: note;
+  min-width: 0;
+  min-height: 0;
+}
+
+.note-panes > .note-pane {
+  flex: 1;
+}
+
+.note-panes > .note-pane:is(.framed, .behind) {
+  position: absolute;
+}
+
+.note-panes > .note-pane.framed {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* The focused note: the frame in the accent, and its title is the only one in full strength. */
+.note-panes > .note-pane.framed[data-active] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.note-panes > .note-pane.framed:not([data-active]) .hangar-title .note-title {
+  color: var(--note-muted);
+}
+
+/* Out of sight, not gone: its place in the text and what it has open stay as they are. */
+.note-panes > .note-pane.behind {
+  visibility: hidden;
+}
+
+.head-extra,
+.head-look {
+  display: contents;
+}
+
+.layout-button .layout-glyph-own {
+  fill: currentColor;
+}
+
+.layout-button .layout-glyph-other,
+.menu-picture .layout-glyph-other {
+  stroke: currentColor;
+}
+
+/* The head is the note's handle: dragged it changes its place, double-clicked it goes large. */
+.in-split .hangar-head {
+  user-select: none;
+}
+
+.pane-empty {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.menu-picture {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+/* The margin beside the text goes with the pane, not with the window. */
+.in-split > .note-body {
+  --page-pad: clamp(16px, 5cqi, 48px);
+}
+
+/* What a narrow pane leaves out of its head stands in its "…" menu; the looks are in the app menu. */
+@container (max-width: 660px) {
+  .in-split .hangar-desktop {
+    justify-content: center;
+    width: 32px;
+    padding: 0;
+  }
+
+  .in-split .hangar-desktop .ghost-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container (max-width: 340px) {
+  .in-split .head-color {
+    display: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .in-split :is(.head-extra, .head-look, .hangar-progress) {
+    display: none;
+  }
+}
+
+/* Where a note of the list shows: the layout in miniature with its own zone filled. */
+.layout-glyph {
+  display: inline-flex;
+  flex: none;
+  padding-left: 2px;
+  line-height: 0;
+}
+
+.layout-glyph-own {
+  fill: var(--accent);
+}
+
+.layout-glyph-other {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+/* Splitters between the panes of a snap layout (PaneSplitters.tsx). At rest the gap between the
+   framed panes already reads as the border, so the line only shows on hover, focus and drag. */
+.pane-splitter {
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+}
+
+.pane-splitter.vertical {
+  cursor: col-resize;
+}
+
+.pane-splitter.horizontal {
+  cursor: row-resize;
+}
+
+.pane-splitter::after {
+  content: "";
+  position: absolute;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+
+.pane-splitter.vertical::after {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+}
+
+.pane-splitter.horizontal::after {
+  left: 0;
+  right: 0;
+  top: calc(50% - 1px);
+  height: 2px;
+}
+
+.pane-splitter:hover::after,
+.pane-splitter:focus-visible::after,
+.pane-splitter.dragging::after {
+  background: var(--accent);
+}
+
+.pane-splitter:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-splitter::after {
+    transition: none;
+  }
+}
+
+body.resizing-vertical,
+body.resizing-vertical * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+body.resizing-horizontal,
+body.resizing-horizontal * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+/* The bar with the layouts at the top of the notes (SnapBar.tsx) */
+.snap-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px var(--shadow);
+  transform: translateX(-50%);
+  animation: snap-bar-in 140ms ease-out;
+}
+
+/* While a note is dragged the bar stays below the heads: a head is a place to drop on, too. */
+.snap-bar.drag {
+  top: 64px;
+}
+
+.snap-bar.pick {
+  padding: 10px 12px 12px;
+}
+
+@keyframes snap-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+
+.snap-caption {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.snap-layouts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.snap-thumb {
+  flex: none;
+  width: 62px;
+  height: 42px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.snap-thumb.current {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.snap-zones {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.snap-zone {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--muted) 34%, transparent);
+  border-radius: 3px;
+  transition: background-color 80ms ease-out;
+}
+
+.snap-zone.lit {
+  background: var(--accent);
+}
+
+.snap-bar.pick .snap-zone:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* Where the note will show: the zone's outline in the panes area. */
+.snap-preview {
+  position: absolute;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  transition:
+    left 120ms ease-out,
+    top 120ms ease-out,
+    width 120ms ease-out,
+    height 120ms ease-out;
+}
+
+.snap-preview-label {
+  padding: 6px 12px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snap-bar {
+    animation: none;
+  }
+
+  .snap-zone,
+  .snap-preview {
+    transition: none;
+  }
+}
+
+/* Before notes are merged (ADR 0075). */
+.merge-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.merge-order {
+  max-height: min(240px, 40vh);
+  margin: 0;
+  overflow-y: auto;
+  padding-inline-start: 1.8em;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.merge-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.merge-box .field-hint {
+  margin: 0;
+}
+
+.merge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The task board of a note (ADR 0077). Three columns side by side, one below the other when the
+   pane is narrow. */
+.task-board {
+  container-type: inline-size;
+  width: 100%;
+  padding-bottom: 12px;
+}
+
+/* The focus rests here so the board's keys work; the ring is for the cards and buttons in it. */
+.task-board:focus {
+  outline: none;
+}
+
+.board-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.board-hint {
+  color: var(--note-muted, var(--muted));
+  font-size: 0.85em;
+}
+
+.board-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+@container (max-width: 560px) {
+  .board-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.board-column {
+  padding: 8px;
+  /* From the text color: the theme's border vanishes on a dark sheet. */
+  border: 1px solid color-mix(in srgb, var(--note-text, var(--text)) 24%, transparent);
+  border-radius: 10px;
+}
+
+.board-column.is-target {
+  border-color: var(--note-accent, var(--accent));
+  box-shadow: inset 0 0 0 1px var(--note-accent, var(--accent));
+}
+
+.board-column h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 4px 8px;
+  font-size: 0.9em;
+}
+
+.board-count {
+  color: var(--note-muted, var(--muted));
+  font-weight: normal;
+}
+
+.board-column ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.board-card.is-carried {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.board-card-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: grab;
+  user-select: none;
+}
+
+.board-card-main:disabled {
+  cursor: default;
+}
+
+.board-due {
+  color: var(--muted);
+  font-size: 0.82em;
+}
+
+.board-due.is-late {
+  color: var(--error);
+}
+
+.board-card .board-subtasks {
+  gap: 2px;
+  padding: 0 10px 8px;
+  font-size: 0.9em;
+}
+
+.board-subtasks input {
+  accent-color: var(--note-accent, var(--accent));
+}
+
+.board-subtasks label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+/* As large as the card it stands for, so nothing jumps when it opens. */
+.board-field {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.board-card .board-field {
+  margin: 0;
+}
+
+.board-add {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--note-muted, var(--muted));
+  font: inherit;
+  cursor: pointer;
+}
+
+.board-add:hover,
+.board-add:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--note-text, var(--text));
+}
+
+/* The box over words that name another note (ADR 0076). */
+.cm-tooltip.cm-link-box {
+  width: max-content;
+  max-width: min(320px, 90vw);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.cm-link-box button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.cm-link-box button:hover,
+.cm-link-box button:focus-visible {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* ---- The symbol of a note (ADR 0079) -------------------------------------------------------- */
+
+/* Inline with the title, so ellipsis and line clamps go on working. */
+.note-symbol {
+  display: inline-flex;
+  margin-inline-end: 6px;
+  color: var(--muted);
+  vertical-align: -0.125em;
+}
+
+.note-item.active .note-symbol {
+  color: var(--row-muted, var(--muted));
+}
+
+.card .note-symbol,
+.note-tab .note-symbol,
+.note-head .note-symbol,
+.note-title .note-symbol {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.symbol-picker {
+  display: flex;
+  flex-direction: column;
+}
+
+.symbol-row {
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  padding: 0 4px;
+}
+
+.symbol-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--row-radius);
+  background: transparent;
+  color: var(--text);
+}
+
+.symbol-choice:hover,
+.symbol-choice:focus-visible {
+  background: var(--hover);
+}
+
+.symbol-choice:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The chosen one is ringed, so it never rests on color alone. */
+.symbol-choice[aria-checked="true"],
+.symbol-none[aria-checked="true"] {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.symbol-none {
+  justify-content: center;
+  margin-top: 4px;
 }

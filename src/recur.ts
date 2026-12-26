@@ -208,7 +208,7 @@ export function roll(text: string, at: number, today: string): Rolled | null {
   while (end < lines.length) {
     const child = lines[end] ?? "";
     if (fence === null && (child.trim() === "" || indent(child) <= level)) break;
-    const marker = /^\s*(`{3,}|~{3,})/.exec(child)?.[1];
+    const marker = /^\s*(`{3,}(?![^`]*`)|~{3,})/.exec(child)?.[1];
     if (marker !== undefined) {
       if (fence === null) fence = marker;
       else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;

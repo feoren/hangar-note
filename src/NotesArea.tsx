@@ -17,6 +17,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -30,6 +31,7 @@ import { HangarNarrowLayout } from "./HangarNarrowLayout";
 import type { AppMenuGroup, AppMenuItem } from "./AppMenu";
 import { appMenuGroups } from "./appMenuItems";
 import { ColumnResize } from "./ColumnResize";
+import { CommandPalette } from "./CommandPalette";
 import {
   clampColumnWidth,
   LIST_COLUMN,
@@ -37,19 +39,39 @@ import {
   SIDEBAR_WIDTH_DEFAULT,
 } from "./columnWidth";
 import { ArchivePage } from "./ArchivePage";
+import { askBackend } from "./askApi";
+import { createAskController, type AskController } from "./askController";
+import { lookAtNote } from "./askNotes";
+import { AskPage } from "./AskPage";
+import { chatBackend } from "./chatApi";
 import { DeskSetsDialog } from "./DeskSetsDialog";
+import { IntroDialog } from "./Intro";
 import { KeysDialog } from "./KeysDialog";
 import { LEVEL_PANEL_ID, levelTabId } from "./LevelBar";
 import { layoutFor, narrowRoom, navFolded, type Layout } from "./looks";
+import { swallowRepeats } from "./heldKey";
 import { lockedNoteShown } from "./lockedArea";
 import { LockedPage } from "./LockedPage";
 import { LookSwitch } from "./LookSwitch";
 import { NotesSettings } from "./NotesSettings";
+import { paletteCommands } from "./paletteCommands";
 import { PaperLayout } from "./PaperLayout";
 import { SharedPage } from "./SharedPage";
-import { matchSidebarShortcut, sidebarShortcutLabel } from "./shortcuts";
+import {
+  endsComposition,
+  matchFocusShortcut,
+  matchPaletteShortcut,
+  matchSidebarShortcut,
+  sidebarShortcutLabel,
+} from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
+import { CalendarPage } from "./CalendarPage";
+import { CleanupPage } from "./CleanupPage";
+import { LaterPage } from "./LaterPage";
+import { SnoozeDialog } from "./SnoozeDialog";
+import { localDay } from "./templates";
 import { TasksPage } from "./TasksPage";
+import { TodayPage } from "./TodayPage";
 import { TeamLevel } from "./TeamLevel";
 import { Trash } from "./Trash";
 import { useUpdate } from "./update";
@@ -121,6 +143,12 @@ function useColumnWish<T extends number | null>(stored: T, save: (width: T) => P
 
 export function NotesArea({ app }: { app: AppSettings }) {
   const m = useNotesArea(app);
+  // Held here, so that the answers stay while one of their notes is open.
+  const [ask] = useState(() => createAskController(askBackend, chatBackend));
+  // A note of an answer deleted or locked leaves the page too, wherever that happened.
+  useEffect(() => {
+    void ask.check(lookAtNote);
+  }, [ask, m.view, m.outsideChanges]);
   const windowWidth = useWindowWidth();
   const folded = navFolded(windowWidth);
   const side = useSidebarOpen(app);
@@ -133,15 +161,30 @@ export function NotesArea({ app }: { app: AppSettings }) {
   const sideWidth = clampColumnWidth(SIDEBAR_COLUMN, sideWish.wish, windowWidth);
   const layout = layoutFor(m.look, windowWidth, sideShown ? sideWidth : 0);
   const narrow = narrowRoom(windowWidth, sideShown ? sideWidth : 0);
+  // Notes stand side by side only in hangar's look with its list beside them (ADR 0071). Elsewhere
+  // the focused note shows as the only one, and the others wait as they are.
+  const besides = layout === "hangar";
+  const { setOffered, setAlone } = m.side;
+  useLayoutEffect(() => {
+    setOffered(besides);
+    if (!besides) setAlone(true);
+  }, [besides, setOffered, setAlone]);
   /** The room beside the sidebar, where hangar's list and note share the width. */
   const listRoom = windowWidth - (sideShown ? sideWidth : 0);
   const listWidth = clampColumnWidth(LIST_COLUMN, listWish.wish, listRoom);
   const [overlay, setOverlay] = useState(false);
+  const shownOverlay = folded && overlay;
   const opener = useRef<HTMLElement | null>(null);
 
   const [keysShown, setKeysShown] = useState(false);
   const [setsShown, setSetsShown] = useState(false);
   const [licensesShown, setLicensesShown] = useState(false);
+  const [paletteShown, setPaletteShown] = useState(false);
+  const openPalette = () => {
+    setPaletteShown(true);
+  };
+  /** Help's "First steps" (ADR 0064). */
+  const [stepsShown, setStepsShown] = useState(false);
   const updates = useUpdate();
   /**
    * Help's "Check for updates" waits here until the settings show its section, which takes the
@@ -163,6 +206,11 @@ export function NotesArea({ app }: { app: AppSettings }) {
   };
   const sideRef = useRef<HTMLDivElement>(null);
   const toggle = (from: HTMLElement | null) => {
+    // Out of the focus mode the sidebar comes back as it was.
+    if (m.focusMode) {
+      m.setFocusMode(false);
+      if (!folded && side.open) return;
+    }
     if (folded) {
       opener.current = from;
       setOverlay((shown) => !shown);
@@ -202,6 +250,94 @@ export function NotesArea({ app }: { app: AppSettings }) {
     };
   }, []);
 
+  // The focus mode (ADR 0063): its key from anywhere, and Escape once nothing else wanted it. The
+  // search, a menu, the chat or a selection take Escape before it gets here and mark it as used.
+  const focusRef = useRef<{ on: boolean; toggle: () => void }>({ on: false, toggle: () => {} });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const own = matchFocusShortcut(event, PLATFORM);
+      const leave =
+        focusRef.current.on &&
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !endsComposition(event);
+      if (!own && !leave) return;
+      if (document.querySelector("dialog[open], .menu-panel, .popup-menu") !== null) return;
+      event.preventDefault();
+      if (!event.repeat) focusRef.current.toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  // What had the focus may be out of sight now, or the button that left the mode is gone.
+  const { focusMode } = m;
+  const restoreFocusRef = useRef(m.restoreFocus);
+  useEffect(() => {
+    restoreFocusRef.current = m.restoreFocus;
+  });
+  const focusModeBefore = useRef(focusMode);
+  useEffect(() => {
+    if (focusModeBefore.current === focusMode) return;
+    focusModeBefore.current = focusMode;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && active.offsetParent !== null) {
+      return;
+    }
+    const inside = ".note-page .note-preview, .note-page .task-board, .note-page .cm-content";
+    // Of several notes side by side the focused one (ADR 0071).
+    const page =
+      document.querySelector(".note-pane[data-active]")?.querySelector<HTMLElement>(inside) ??
+      document.querySelector<HTMLElement>(inside);
+    if (page === null) restoreFocusRef.current();
+    else page.focus({ preventScroll: true });
+  }, [focusMode]);
+
+  // The command search (ADR 0059): Ctrl+K unless a selected text becomes a link with it, and
+  // Ctrl+Shift+P from everywhere. The same keys close it. Not over another dialog or a menu: they
+  // have the keys while they are open.
+  const paletteKey = (event: KeyboardEvent) => {
+    const key = matchPaletteShortcut(event, PLATFORM);
+    if (key === null || endsComposition(event)) return;
+    // `defaultPrevented`: the key has just made a link. Not asked for Ctrl+Shift+P, which the
+    // browser guard marks as well (browserGuard.ts).
+    if (key === "unlessLink" && (event.defaultPrevented || m.takesLinkKey(event.target))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (paletteShown) {
+      // With Ctrl let go first, the letter alone would go on into the note.
+      swallowRepeats(event);
+      setPaletteShown(false);
+      return;
+    }
+    if (document.querySelector("dialog[open], .menu-panel, .popup-menu") !== null) return;
+    if (!shownOverlay) {
+      setPaletteShown(true);
+      return;
+    }
+    // From the sidebar over the notes: that closes first, its commands run in the notes.
+    closeOverlay();
+    requestAnimationFrame(() => {
+      setPaletteShown(true);
+    });
+  };
+  const paletteKeyRef = useRef(paletteKey);
+  useEffect(() => {
+    paletteKeyRef.current = paletteKey;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      paletteKeyRef.current(event);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
+
   // Closed: the focus goes back to the button that opened it, once the notes are no longer inert,
   // unless the choice put it somewhere on purpose (the trash's "Back").
   useEffect(() => {
@@ -211,9 +347,12 @@ export function NotesArea({ app }: { app: AppSettings }) {
     const active = document.activeElement;
     if (from?.isConnected && (active === null || active === document.body)) from.focus();
   }, [overlay]);
-  const shownOverlay = folded && overlay;
   const lockedOpen = useSyncExternalStore(m.locked.subscribe, () =>
     lockedNoteShown(m.locked.get()),
+  );
+  const lockedKey = useSyncExternalStore(
+    m.locked.subscribe,
+    () => m.locked.get().opened?.key ?? null,
   );
   /** The paper look's open note is a modal sheet: the sidebar waits behind it. */
   const behindSheet =
@@ -279,6 +418,9 @@ export function NotesArea({ app }: { app: AppSettings }) {
         showKeys: () => {
           setKeysShown(true);
         },
+        showIntro: () => {
+          setStepsShown(true);
+        },
         showLicenses: () => {
           setLicensesShown(true);
         },
@@ -292,7 +434,44 @@ export function NotesArea({ app }: { app: AppSettings }) {
       () => {
         setSetsShown(true);
       },
+      openPalette,
+      { on: focused, offered: focusOffered, toggle: toggleFocus },
     );
+  /**
+   * Whether the open note is on the screen and meant by "this note": not on other pages, nor behind
+   * a narrow list, nor while the selection bar acts on other notes.
+   */
+  const noteShown =
+    m.view === "browse" &&
+    m.shownScope.kind !== "team" &&
+    m.note !== null &&
+    !m.selection.barShown &&
+    (layout === "paper" || !narrow || m.pane === "note");
+  /** A note in sight on whichever page: what the focus mode shows alone (ADR 0063). */
+  const focusOffered =
+    (noteShown && m.note?.onDesktop !== true) ||
+    (m.view === "shared" && m.shared.openedId !== null) ||
+    (m.view === "locked" && lockedOpen);
+  // It ends with its note, so the list or another page is never missing.
+  if (m.focusMode && !focusOffered) m.setFocusMode(false);
+  const focused = m.focusMode && focusOffered;
+  const toggleFocus = () => {
+    if (!focused && !focusOffered) return;
+    setOverlay(false);
+    m.setFocusMode(!focused);
+  };
+  useEffect(() => {
+    focusRef.current = { on: focused, toggle: toggleFocus };
+  });
+  /** What the command search was opened for; it closes when this changes (ADR 0059). */
+  const paletteSubject = JSON.stringify([
+    m.view,
+    m.shownScope,
+    noteShown,
+    m.note === null ? null : m.shownCount,
+    m.shared.openedId,
+    lockedKey,
+  ]);
   /** Whether the sidebar is shown beside the notes, where the edge button folds it away. */
   const besideShown = !folded && side.open;
 
@@ -306,6 +485,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         }
         data-nav={folded ? "folded" : "open"}
         data-side={sideShown ? "open" : "closed"}
+        data-focus={focused ? "" : undefined}
         style={shellStyle}
       >
         {!folded && (
@@ -350,9 +530,11 @@ export function NotesArea({ app }: { app: AppSettings }) {
             <View
               m={m}
               app={app}
+              ask={ask}
               layout={layout}
               narrow={narrow}
               listResize={listResize}
+              openPalette={openPalette}
               revealUpdates={updatesAsked}
               onUpdatesRevealed={updatesRevealed}
             />
@@ -373,6 +555,9 @@ export function NotesArea({ app }: { app: AppSettings }) {
             </div>
           </div>
         )}
+        <p className="sr-only" role="status">
+          {focused ? m.t("focus.on") : ""}
+        </p>
         {keysShown && (
           <KeysDialog
             m={m}
@@ -381,11 +566,43 @@ export function NotesArea({ app }: { app: AppSettings }) {
             }}
           />
         )}
+        {stepsShown && (
+          <IntroDialog
+            m={m}
+            openPalette={openPalette}
+            onClose={() => {
+              setStepsShown(false);
+            }}
+          />
+        )}
+        {paletteShown && (
+          <CommandPalette
+            t={m.t}
+            look={m.look}
+            subject={paletteSubject}
+            noteTitle={m.note?.title || m.t("notes.untitled")}
+            commands={() => paletteCommands({ m, groups: menuGroups(), noteShown })}
+            restoreFocus={m.restoreFocus}
+            onClose={() => {
+              setPaletteShown(false);
+            }}
+          />
+        )}
         {setsShown && (
           <DeskSetsDialog
             onClose={() => {
               setSetsShown(false);
             }}
+          />
+        )}
+        {m.snooze.target !== null && (
+          <SnoozeDialog
+            title={m.snooze.target.title}
+            snooze={m.snooze.target.snooze}
+            language={m.language}
+            today={localDay(new Date(m.now))}
+            onChoose={m.snooze.choose}
+            onClose={m.snooze.closeDialog}
           />
         )}
         {licensesShown && (
@@ -400,6 +617,7 @@ export function NotesArea({ app }: { app: AppSettings }) {
         )}
         {m.hangarDialog}
         {m.importDialog}
+        {m.mergeDialog}
         {m.sharedDialog}
         {m.popup}
         {m.colorPicker}
@@ -410,24 +628,28 @@ export function NotesArea({ app }: { app: AppSettings }) {
 }
 
 /**
- * The notes in the look's layout, the team level, or the trash, the settings or the open tasks in
- * their place. Those keep their "Back" in a narrow window, where the sidebar is folded away.
+ * The notes in the look's layout, the team level, or the trash, the settings, the open tasks, "Today"
+ * or the calendar in their place. Those keep their "Back" in a narrow window, where the sidebar is folded away.
  */
 function View({
   m,
   app,
+  ask,
   layout,
   narrow,
   listResize,
+  openPalette,
   revealUpdates,
   onUpdatesRevealed,
 }: {
   m: NotesModel;
   app: AppSettings;
+  ask: AskController;
   layout: Layout;
   narrow: boolean;
   /** The list's edge in hangar's two columns; the other layouts have no such edge. */
   listResize: ReactNode;
+  openPalette: () => void;
   /** Help's "Check for updates" asks the settings for their section on updates. */
   revealUpdates: boolean;
   onUpdatesRevealed: () => void;
@@ -454,6 +676,11 @@ function View({
     m.view === "trash" ||
     m.view === "archive" ||
     m.view === "tasks" ||
+    m.view === "day" ||
+    m.view === "calendar" ||
+    m.view === "ask" ||
+    m.view === "later" ||
+    m.view === "cleanup" ||
     m.view === "versions" ||
     m.view === "sharedVersions"
   ) {
@@ -509,6 +736,81 @@ ${target.id}`}
               onTick={m.tickTask}
               onBack={m.backToNotes}
             />
+          ) : m.view === "day" ? (
+            <TodayPage
+              folders={m.listFolders}
+              scopeLabel={m.shownScopeLabel}
+              mixed={m.mixed}
+              language={m.language}
+              theme={m.theme}
+              writable={m.writable}
+              refresh={m.outsideChanges}
+              now={m.now}
+              projectLabel={m.projectLabel}
+              onOpen={m.openNoteAt}
+              onOpenNote={(ref) => void m.openNote(ref, true)}
+              onOpenToday={m.openToday}
+              onTick={m.tickTask}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "calendar" ? (
+            <CalendarPage
+              folders={m.listFolders}
+              scopeLabel={m.shownScopeLabel}
+              mixed={m.mixed}
+              language={m.language}
+              theme={m.theme}
+              writable={m.writable}
+              refresh={m.outsideChanges}
+              projectLabel={m.projectLabel}
+              onOpen={m.openNoteAt}
+              onOpenNote={(ref) => void m.openNote(ref, true)}
+              onOpenToday={m.openToday}
+              onTick={m.tickTask}
+              onMove={m.moveTaskDue}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "ask" ? (
+            <AskPage
+              controller={ask}
+              canSave={m.writable}
+              onOpen={(source, passage) => void m.openSource(source, passage)}
+              onSave={(text, title) => void m.saveAnswer(text, title)}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "later" ? (
+            <LaterPage
+              folders={m.fullFolders}
+              mixed={m.mixed}
+              language={m.language}
+              theme={m.theme}
+              writable={m.writable}
+              refresh={m.outsideChanges + m.snooze.changes}
+              projectLabel={m.projectLabel}
+              onOpen={(ref) => void m.openNote(ref, true)}
+              onBringBack={(ref, title) => void m.snooze.put(ref, title, null)}
+              onChangeDay={(row) => {
+                m.snooze.openDialog({
+                  ref: { folder: { path: row.path }, id: row.id },
+                  title: row.title,
+                  snooze: row.snooze ?? null,
+                });
+              }}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "cleanup" ? (
+            <CleanupPage
+              folders={m.allFolders}
+              language={m.language}
+              theme={m.theme}
+              writable={m.writable}
+              projectLabel={m.projectLabel}
+              onOpen={(ref) => void m.openNote(ref, true)}
+              release={m.releaseNotes}
+              refresh={m.outsideChanges + m.snooze.changes}
+              onChanged={m.notesLeftOrCameBack}
+              onBack={m.backToNotes}
+            />
           ) : m.view === "archive" ? (
             <ArchivePage
               folders={m.fullFolders}
@@ -556,7 +858,8 @@ ${target.id}`}
       </div>
     );
   }
-  if (layout === "paper") return <PaperLayout m={m} />;
-  if (layout === "hangar") return <HangarLayout m={m} listResize={listResize} />;
-  return <HangarNarrowLayout m={m} narrow={narrow} />;
+  if (layout === "paper") return <PaperLayout m={m} openPalette={openPalette} />;
+  if (layout === "hangar")
+    return <HangarLayout m={m} openPalette={openPalette} listResize={listResize} />;
+  return <HangarNarrowLayout m={m} openPalette={openPalette} narrow={narrow} />;
 }

@@ -6,7 +6,7 @@ import { renderMarkdown } from "./markdownPreview";
 describe("renderMarkdown", () => {
   it("understands common Markdown", () => {
     const html = renderMarkdown("# Title\n\n- **bold** and `code`\n- two");
-    expect(html).toContain("<h1>Title</h1>");
+    expect(html).toContain('<h1 data-line="0">Title</h1>');
     expect(html).toContain("<strong>bold</strong>");
     expect(html).toContain("<code>code</code>");
     expect(html).toContain("<li>two</li>");
@@ -360,5 +360,24 @@ describe("times and repeats in the preview (ADR 0046)", () => {
     );
     expect(html).toContain('title="@2026-12-24 09:00">2026-12-24/09:00</span>');
     expect(html).toContain('<span class="md-due" title="@weekly">every:weekly</span>');
+  });
+});
+
+describe("tables", () => {
+  it("are set in a box that scrolls, aligned by classes and never by a style attribute", () => {
+    const html = renderMarkdown("| a | b | c |\n|:--|:-:|--:|\n| <b>x</b> | 2 | 3 |");
+    expect(html).toContain('<div class="md-table"><table>');
+    expect(html).toContain('<th class="md-align-center">b</th>');
+    expect(html).toContain('<td class="md-align-right">3</td>');
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(html).not.toContain("style=");
+  });
+});
+
+describe("a callout whose mark ends in two blanks", () => {
+  it("keeps its first line", () => {
+    const html = renderMarkdown("> [!TIP]  \n> first line\n> second");
+    expect(html).toContain("first line");
+    expect(html).toContain("md-callout-tip");
   });
 });

@@ -9,7 +9,9 @@
 // works the same on every platform.
 //
 // And files dragged onto a window: without Tauri's drop handler (windows.rs, which would give their
-// paths to every window) the WebView would open them and the editor read them in. They are refused.
+// paths to every window) the WebView would open them and the editor read them in. They are refused,
+// except over a note whose editor takes them itself (ADR 0065); either way the page never goes
+// anywhere.
 
 import { currentPlatform, isBrowserKey, type Platform } from "./shortcuts";
 
@@ -19,6 +21,17 @@ export function editable(target: EventTarget | null): boolean {
     target instanceof Element &&
     target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])') !== null
   );
+}
+
+/** The mark of an editor that handles dropped files itself (editorFiles.ts, editorImages.ts). */
+export const FILE_DROP = "data-file-drop";
+/** A read only note takes none: its editor says so with `aria-readonly`. */
+const DROP_TARGET = `.cm-content[${FILE_DROP}]:not([aria-readonly="true"])`;
+
+function takesFiles(target: EventTarget | null): boolean {
+  const element = target instanceof Element ? target : null;
+  const node = element ?? (target instanceof Node ? target.parentElement : null);
+  return node?.closest(DROP_TARGET) != null;
 }
 
 export interface GuardOptions {
@@ -37,20 +50,34 @@ export function installBrowserGuard(target: Window, options: GuardOptions): () =
   const onKey = (event: KeyboardEvent) => {
     if (options.blockBrowserKeys && isBrowserKey(event, platform)) event.preventDefault();
   };
-  // Capture phase and no further: the editor must not read the file. Text being dragged passes.
+  // Capture phase and no further: nothing else must read the file. Text being dragged passes.
   const onFileDrag = (event: DragEvent) => {
     const data = event.dataTransfer;
-    if (!data?.types.includes("Files")) return;
+    if (!data?.types.includes("Files") || takesFiles(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
     data.dropEffect = "none";
   };
+  // After the editor, which ignores an event that is already prevented: what it let pass is
+  // accepted as a copy, and the WebView never opens the file.
+  const onTakenDrag = (event: DragEvent) => {
+    const data = event.dataTransfer;
+    if (!data?.types.includes("Files") || !takesFiles(event.target)) return;
+    event.preventDefault();
+    data.dropEffect = "copy";
+  };
   const fileDrags = ["dragenter", "dragover", "drop"] as const;
-  for (const type of fileDrags) target.addEventListener(type, onFileDrag, true);
+  for (const type of fileDrags) {
+    target.addEventListener(type, onFileDrag, true);
+    target.addEventListener(type, onTakenDrag);
+  }
   target.addEventListener("contextmenu", onContextMenu);
   target.addEventListener("keydown", onKey, true);
   return () => {
-    for (const type of fileDrags) target.removeEventListener(type, onFileDrag, true);
+    for (const type of fileDrags) {
+      target.removeEventListener(type, onFileDrag, true);
+      target.removeEventListener(type, onTakenDrag);
+    }
     target.removeEventListener("contextmenu", onContextMenu);
     target.removeEventListener("keydown", onKey, true);
   };

@@ -18,6 +18,7 @@ import { errorMessage } from "./errors";
 import { useT, type MessageKey } from "./i18n";
 import { TrashIcon } from "./icons";
 import { ownTemplates } from "./templates";
+import { endsComposition } from "./shortcuts";
 
 /** The longest name a template may have (`MAX_TEMPLATE_NAME_CHARS` in templates.rs). */
 const MAX_TEMPLATE_NAME_LENGTH = 40;
@@ -130,6 +131,7 @@ export function TemplatesSection({
                   defaultValue={template.name}
                   maxLength={MAX_TEMPLATE_NAME_LENGTH}
                   onKeyDown={(event) => {
+                    if (endsComposition(event.nativeEvent)) return;
                     if (event.key === "Enter") {
                       event.preventDefault();
                       rename(template, event.currentTarget.value);

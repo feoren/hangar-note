@@ -31,7 +31,7 @@ export function lockedHandlers(
 ): Record<string, (args: Args) => unknown> {
   // `<state>` alone, without the narrow window's ending.
   const state = scene.startsWith("locked-")
-    ? scene.slice(7).replace(/-(narrow|find)$/, "")
+    ? scene.slice(7).replace(/-(narrow|find|calm.*|long.*)$/, "")
     : "list";
   const setUpScene = ["intro", "code", "check", "hello", "unconfirmed", "elsewhere"].includes(
     state,
@@ -53,8 +53,11 @@ export function lockedHandlers(
     "sticky-gone",
   ].includes(state);
   let session: number | null = startsOpen ? 1 : null;
-  let ready = !setUpScene;
+  // A person new to the app (ADR 0064) has no locked notes either.
+  let ready = !setUpScene && !scene.startsWith("intro");
 
+  // An open sticky note with more text than its window shows, with or without a notice.
+  const long = scene.startsWith("locked-sticky-open-long");
   const text = (
     scene === "locked"
       ? // The README's scene: enough text to look like a note in use.
@@ -212,12 +215,16 @@ export function lockedHandlers(
       id: row.id,
       title: row.title,
       text:
-        row.title === "Router at home" ? text : `${String(row.title)}\n\nWhat only I should read.`,
+        row.title === "Router at home"
+          ? long
+            ? `${text}\n\n${"Guests get the second network, the card is in the blue folder.\n".repeat(12)}`
+            : text
+          : `${String(row.title)}\n\nWhat only I should read.`,
       color: row.color,
       created: row.created,
       updated: row.updated,
       version: VERSION,
-      freshness: row.freshness,
+      freshness: long && scene.endsWith("-older") ? "older" : row.freshness,
     };
   };
   const nothing = () => null;
@@ -274,7 +281,11 @@ export function lockedHandlers(
     ],
     locked_versions: () => ({ enabled: true, versions: [] }),
     locked_draft: nothing,
-    locked_save: state === "failed" ? refuse("disk-full") : () => ({ is: "saved" }),
+    locked_save: /-waiting(-hover)?$/.test(scene)
+      ? () => new Promise(() => undefined)
+      : state === "failed" || (long && scene.endsWith("-failed"))
+        ? refuse("disk-full")
+        : () => ({ is: "saved" }),
     locked_close: nothing,
     locked_discard_blank: () => true,
     locked_copy: nothing,

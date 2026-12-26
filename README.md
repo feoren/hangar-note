@@ -185,7 +185,7 @@ needs a processor with AVX2 (most PCs since 2014).
 | `Ctrl+F`, `Ctrl+H` | find and replace in the open note    |
 | `Ctrl+B`, `Ctrl+I` | make text bold or italic             |
 | `Ctrl+Shift+9`     | turn a line into a checklist item    |
-| `Ctrl+K`           | link to another note                 |
+| `Ctrl+K`           | find any command by typing           |
 | `Ctrl+Tab`         | go to the next tab of a sticky note  |
 | `Ctrl+Shift+A`     | open the AI chat, with Hangar        |
 | `F2`               | rename a note                        |

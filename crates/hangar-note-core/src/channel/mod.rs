@@ -205,6 +205,7 @@ impl From<&ServiceError> for ErrorCode {
             ServiceError::Categories(_)
             | ServiceError::Marks(_)
             | ServiceError::Templates(_)
+            | ServiceError::Searches(_)
             | ServiceError::History(_) => Self::Internal,
             // Editor rules of the windows; no route writes an open note or ticks a task
             // (ADR 0016), or makes the note of a branch (ADR 0027).

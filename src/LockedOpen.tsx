@@ -20,7 +20,8 @@ import { CursorFooter } from "./CursorFooter";
 import { createCursorStore } from "./cursorStats";
 import type { NoteEditor } from "./editor";
 import { relativeTime } from "./format";
-import { edgeDot, LIST_ID } from "./HangarLayout";
+import { edgeDot } from "./edgeDot";
+import { LIST_ID } from "./HangarLayout";
 import { UNTITLED_TITLES, useT } from "./i18n";
 import {
   AlertIcon,
@@ -54,12 +55,16 @@ import { LookSwitch } from "./LookSwitch";
 import { edgeStyle, Progress } from "./NoteParts";
 import { titleFromText } from "./notes";
 import { checklistProgress } from "./noteText";
+import { followRoom } from "./pageRoom";
 import { PopupMenu, type MenuItem } from "./PopupMenu";
 import { sharedTitleShown } from "./sharedNotes";
 import { SECRET_FIELD } from "./secretField";
 import { keepTabIn } from "./sheetFocus";
-import { findShortcutLabel } from "./shortcuts";
+import { endsComposition, findShortcutLabel } from "./shortcuts";
 import { usePageFind } from "./findKeys";
+import { FocusLeave } from "./FocusLeave";
+import { NoteOutline } from "./NoteOutline";
+import { createOutlineStore, editorSections } from "./outline";
 import { useDictationTarget } from "./useDictation";
 import { dotStyle, PLATFORM } from "./useNotesArea";
 
@@ -263,6 +268,7 @@ function ListHead({
                 area.search(event.currentTarget.value);
               }}
               onKeyDown={(event) => {
+                if (endsComposition(event.nativeEvent)) return;
                 if (event.key === "Escape" && query !== "") {
                   event.preventDefault();
                   area.search("");
@@ -512,6 +518,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
   const tone = noteTone(note.color, m.theme);
   const tinted = openNoteVariables(tone, paper ? "full" : m.noteTint);
   const [lineNumbers, setLineNumbers] = useLineNumbers(AREA_LINE_NUMBERS);
+  const [outline] = useState(createOutlineStore);
 
   useEffect(() => {
     editor.current?.focus();
@@ -519,7 +526,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
       if (counting.current !== null) clearTimeout(counting.current);
     };
   }, []);
-  usePageFind(m.setPageFind, editor, { shown: true, writable: typing });
+  usePageFind(m.setPageFind, editor, { shown: true, writable: typing, outline });
   useDictationTarget(() =>
     editor.current === null || !typing
       ? null
@@ -725,10 +732,13 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
       style={layout === "hangarNarrow" ? edgeStyle(note.color, m.theme) : tinted.pane}
       data-tint={wide ? m.noteTint : undefined}
       onKeyDown={(event) => {
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || endsComposition(event.nativeEvent)) return;
         if (event.key === "F2" && writable) {
           event.preventDefault();
           setRenaming((typed) => typed ?? note.title);
+        } else if (event.key === "Escape" && m.focusMode) {
+          // NotesArea.tsx leaves the focus mode; the note stays open.
+          return;
         } else if (event.key === "Escape" && (paper || narrow)) {
           // Beside the list nothing closes; in the text Escape leaves only a sheet, as elsewhere.
           const target = event.target;
@@ -744,7 +754,12 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
           {renaming !== null ? (
             rename("hangar-rename", renaming)
           ) : (
-            <h2 className="hangar-title">{title}</h2>
+            <h2
+              className="hangar-title"
+              data-own={sharedTitleShown(note.title, firstTitle, UNTITLED_TITLES) ? "" : undefined}
+            >
+              {title}
+            </h2>
           )}
           {progress.total > 0 && (
             <span className="hangar-progress">
@@ -758,6 +773,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
           {moreButton}
           <span className="bar-divider" aria-hidden="true" />
           <LookSwitch m={m} />
+          <FocusLeave m={m} />
         </div>
       ) : paper ? (
         <div className="sheet-head">
@@ -768,6 +784,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
           {desktop}
           {moreButton}
           {back}
+          <FocusLeave m={m} />
         </div>
       ) : (
         <div className="note-bar">
@@ -787,6 +804,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
               </span>
             </>
           )}
+          <FocusLeave m={m} />
         </div>
       )}
       {lines}
@@ -811,7 +829,7 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
           )}
         </div>
       )}
-      <div className="note-body">
+      <div className="note-body" ref={followRoom}>
         <div className="note-page" ref={page}>
           {!wide &&
             (renaming !== null
@@ -826,12 +844,14 @@ function Note({ area, view, opened, m, layout, narrow, lines }: NoteProps) {
             lineNumbers={lineNumbers}
             editorRef={editor}
             cursor={cursor}
+            outline={outline}
             onChange={onText}
             copy={(text) => area.copy(text)}
             onImageRefused={() => {
               area.imagesRefused();
             }}
           />
+          <NoteOutline t={t} sections={editorSections(outline)} />
         </div>
       </div>
       <CursorFooter
@@ -904,6 +924,7 @@ function Rename(props: {
         else event.currentTarget.setSelectionRange(value.length, value.length);
       }}
       onKeyDown={(event) => {
+        if (endsComposition(event.nativeEvent)) return;
         if (event.key !== "Enter" && event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();

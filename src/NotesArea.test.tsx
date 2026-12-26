@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
+import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { seeded, slowDisk, timesIn } from "./appendDisk";
+import { ENDED_BEFORE } from "./compositionTesting";
 import type {
   BulkChange,
   DriveSyncView,
@@ -11,6 +14,7 @@ import type {
   NoteRow,
   NoteTarget,
   OpenedNote,
+  InboxAppended,
   OpenTasks,
   Status,
   UpdateView,
@@ -30,9 +34,11 @@ import { createTranslator, I18nContext } from "./i18n";
 import {
   currentPlatform,
   dictationKeyName,
+  matchFocusShortcut,
   matchHubShortcut,
   matchLevelShortcut,
   matchFindShortcut,
+  matchPaletteShortcut,
   matchPrintShortcut,
   matchSidebarShortcut,
   newNoteShortcutLabel,
@@ -79,6 +85,7 @@ const writable: Status = { access: { state: "writable" }, rootKind: "development
 const api = vi.hoisted(() => ({
   exportNote: vi.fn(),
   handlers: new Map<string, () => void>(),
+  inbox: new Set<(said: InboxAppended) => void>(),
   getStatus: vi.fn(),
   takeHubRequests: vi.fn(),
   rememberHub: vi.fn<(memory: string) => Promise<null>>(() => Promise.resolve(null)),
@@ -86,6 +93,8 @@ const api = vi.hoisted(() => ({
   listNotes: vi.fn(),
   readNote: vi.fn(),
   readNoteImage: vi.fn(),
+  readNoteFile: vi.fn(),
+  openNoteFile: vi.fn(),
   writeNote: vi.fn(),
   createNote: vi.fn(),
   renameNote: vi.fn(),
@@ -127,6 +136,9 @@ const api = vi.hoisted(() => ({
   setUpdateChecks: vi.fn(),
   getThirdPartyNotices: vi.fn<() => Promise<string>>(),
   setNotePinned: vi.fn(),
+  setNoteInbox: vi.fn(() => Promise.resolve(true)),
+  setNoteSymbol: vi.fn<(...args: unknown[]) => Promise<string | null>>(),
+  readNoteThumbnail: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   setNoteCards:
     vi.fn<
       (
@@ -140,6 +152,8 @@ const api = vi.hoisted(() => ({
   setNoteTextSize: vi.fn(),
   listArchive: vi.fn(),
   setNoteArchived: vi.fn(),
+  setNoteSnooze: vi.fn(),
+  seeNoteSnooze: vi.fn(),
   listTrash: vi.fn(),
   findTodayNote: vi.fn<(day: string, title: string) => Promise<unknown>>(),
   createTodayNote: vi.fn(),
@@ -163,6 +177,12 @@ const api = vi.hoisted(() => ({
   listVersions: vi.fn(),
   readVersion: vi.fn(),
   restoreVersion: vi.fn(),
+  setListSort: vi.fn(),
+  listSavedSearches: vi.fn(),
+  createSavedSearch: vi.fn(),
+  renameSavedSearch: vi.fn(),
+  deleteSavedSearch: vi.fn(),
+  restoreSavedSearch: vi.fn(),
 }));
 
 /** Every tint asked for, to see which rows were drawn again. */
@@ -250,9 +270,17 @@ vi.mock("./api", async (importOriginal) => ({
   hubMemory: vi.fn(() => Promise.resolve(null)),
   listNoteFolders: api.listNoteFolders,
   listNotes: api.listNotes,
+  setListSort: api.setListSort,
+  listSavedSearches: api.listSavedSearches,
+  createSavedSearch: api.createSavedSearch,
+  renameSavedSearch: api.renameSavedSearch,
+  deleteSavedSearch: api.deleteSavedSearch,
+  restoreSavedSearch: api.restoreSavedSearch,
   searchNotes: vi.fn(() => Promise.resolve([])),
   readNote: api.readNote,
   readNoteImage: api.readNoteImage,
+  readNoteFile: api.readNoteFile,
+  openNoteFile: api.openNoteFile,
   writeNote: api.writeNote,
   createNote: api.createNote,
   renameNote: api.renameNote,
@@ -274,6 +302,11 @@ vi.mock("./api", async (importOriginal) => ({
   revealNote: vi.fn(),
   revealNotesFolder: vi.fn(),
   noteFlushed: api.noteFlushed,
+  onScreenClipFailed: vi.fn(() => Promise.resolve(() => undefined)),
+  onInboxAppended: vi.fn((handler: (said: InboxAppended) => void) => {
+    api.inbox.add(handler);
+    return Promise.resolve(() => undefined);
+  }),
   onNotesChanged: vi.fn((handler: () => void) => {
     api.handlers.set("notes-changed", handler);
     return Promise.resolve(() => undefined);
@@ -316,9 +349,14 @@ vi.mock("./api", async (importOriginal) => ({
   setUpdateChecks: api.setUpdateChecks,
   getThirdPartyNotices: api.getThirdPartyNotices,
   setNotePinned: api.setNotePinned,
+  setNoteInbox: api.setNoteInbox,
+  setNoteSymbol: api.setNoteSymbol,
+  readNoteThumbnail: api.readNoteThumbnail,
   setNoteCards: api.setNoteCards,
   listArchive: api.listArchive,
   setNoteArchived: api.setNoteArchived,
+  setNoteSnooze: api.setNoteSnooze,
+  seeNoteSnooze: api.seeNoteSnooze,
   findTodayNote: api.findTodayNote,
   createTodayNote: api.createTodayNote,
   projectBranch: api.projectBranch,
@@ -447,6 +485,8 @@ const editor = vi.hoisted(
     found: { parent: HTMLElement; action: string }[];
     /** The real editor, for the tests that need it in place of the stand-in. */
     real: ((parent: HTMLElement, options: EditorOptions) => NoteEditor) | null;
+    /** Whether a text that Ctrl+K can link is selected. */
+    selected: boolean;
     /** The switch for the line numbers, as the area asked for it. */
     numbers: (on: boolean) => void;
   } => ({
@@ -460,11 +500,23 @@ const editor = vi.hoisted(
     pending: null,
     spoken: [],
     found: [],
+    selected: false,
     numbers: vi.fn(),
   }),
 );
 
 vi.mock("./chatApi", async () => (await import("./chatTesting")).waitingChat);
+// "Ask your notes" (ADR 0070) with a model on this computer.
+const asking = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  exclude: vi.fn(),
+  start: vi.fn(),
+  reset: vi.fn(() => Promise.resolve()),
+  next: vi.fn(),
+  cancel: vi.fn(() => Promise.resolve()),
+  consent: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("./askApi", () => ({ askBackend: asking }));
 vi.mock("./editor", () => ({
   createNoteEditor: (parent: HTMLElement, options: EditorOptions) => {
     if (editor.real !== null) return editor.real(parent, options);
@@ -495,6 +547,7 @@ vi.mock("./editor", () => ({
       toggleTask: vi.fn(() => editor.next),
       setReadOnly: vi.fn(),
       setLineNumbers: editor.numbers,
+      linksSelection: () => editor.selected,
       pendingImages: () => editor.pending,
       dictate: (text: string) => {
         editor.text = `${editor.text}${text}`;
@@ -503,6 +556,7 @@ vi.mock("./editor", () => ({
         return true;
       },
       refreshLinks: vi.fn(),
+      suggestLinks: vi.fn(),
       revealLine: (line: number) => {
         editor.revealed = line;
       },
@@ -831,6 +885,9 @@ beforeEach(() => {
   api.setLastProject.mockImplementation((folder: string | null) => Promise.resolve(folder));
   api.getDriveSyncStatus.mockResolvedValue({ phase: "absent", synced: {} });
   api.listCategories.mockResolvedValue([]);
+  api.listSavedSearches.mockResolvedValue([]);
+  api.setListSort.mockImplementation((sort: string) => Promise.resolve(sort));
+  api.deleteSavedSearch.mockResolvedValue(null);
   api.getFamilyApps.mockResolvedValue([
     { app: "hangar", installed: true },
     { app: "hangar-drive", installed: false },
@@ -1259,6 +1316,32 @@ describe("notes area: pins, the note of the day and templates (ADR 0015)", () =>
     expect(api.setNotePinned).toHaveBeenCalledWith(GENERAL, A, true);
     // Both pinned now: the newer one first, at once.
     expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    // The inbox note (ADR 0068) is chosen in the same menu.
+    const again = rowButton("Einkaufen").closest("li");
+    await act(async () => {
+      again?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    await click(menuItem(t("inbox.use")));
+    expect(api.setNoteInbox).toHaveBeenCalledWith(GENERAL, A, true);
+  });
+
+  it("says which note took the clipboard, and why a new inbox was made (ADR 0068)", async () => {
+    api.inbox.clear();
+    await render();
+    const say = async (said: InboxAppended) => {
+      await act(async () => {
+        for (const handler of api.inbox) handler(said);
+        await Promise.resolve();
+      });
+      return document.body.textContent;
+    };
+    expect(await say({ title: "Sammlung", new: null })).toContain(
+      t("inbox.appended", { title: "Sammlung" }),
+    );
+    expect(await say({ title: "Eingang", new: "full" })).toContain(
+      t("inbox.newFull", { title: "Eingang" }),
+    );
   });
 
   it("starts the note of today as a draft titled with the date and makes it once you type", async () => {
@@ -1347,7 +1430,24 @@ describe("notes area: pins, the note of the day and templates (ADR 0015)", () =>
     expect(container.textContent).toContain(t("notes.heldHint"));
     await click(button(t("notes.copyMarkdown")));
     expect(api.copyText).toHaveBeenCalledWith("Neu und mehr");
+    // Leaving it would lose the text, which is nowhere on disk: it asks for the note once more,
+    // without bringing the sticky note up again, and warns.
+    await click(button(t("notes.backToList")));
     expect(api.deleteNote).not.toHaveBeenCalled();
+    expect(api.createTodayNote).toHaveBeenCalledTimes(2);
+    expect(api.toDesktop).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
+    // Its sticky note was closed meanwhile: the words go below the note's own.
+    api.createTodayNote.mockImplementation((_day: string, title: string) =>
+      Promise.resolve({ note: opened(B, title, { text: "Bestehend" }), existed: true }),
+    );
+    await click(button(t("notes.backToList")));
+    expect(api.writeNote.mock.calls.at(-1)?.slice(0, 3)).toEqual([
+      GENERAL,
+      B,
+      "Bestehend\n\nNeu und mehr",
+    ]);
+    expect(container.querySelector(".notes-stuck")).toBeNull();
   });
 
   it("starts a new note of today with the day plan when the settings say so", async () => {
@@ -1520,6 +1620,20 @@ describe("notes area: requests and quick note", () => {
     await click(button(t("notes.copyMarkdown")));
     expect(api.copyText).toHaveBeenCalledWith(editor.text);
     expect(container.textContent).toContain(t("notes.copied"));
+  });
+
+  it("does not let a held capture go when another note is clicked", async () => {
+    api.getStatus.mockResolvedValue(readOnly);
+    api.takeHubRequests.mockResolvedValue([capture]);
+    api.createNote.mockRejectedValue("read-only");
+    await render();
+    const held = editor.text;
+    const asked = api.createNote.mock.calls.length;
+    await click(rowButton("Einkaufen"));
+    expect(editor.text).toBe(held);
+    // It is only held: no note is made of it here.
+    expect(api.createNote).toHaveBeenCalledTimes(asked);
+    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
   });
 
   it("names the source of a held capture instead of its folder", async () => {
@@ -1737,6 +1851,177 @@ describe("notes area: direction A", () => {
     expect(container.querySelector('input[type="search"]')).toBeNull();
     expect(container.querySelector(".nav-color")).toBeNull();
     expect(container.textContent).toContain(t("notes.emptyTitle"));
+  });
+
+  describe("the introduction (ADR 0064)", () => {
+    const folders = (noteCount: number, archivedCount = 0) => [
+      { folderKey: "general", path: null, name: null, noteCount, archivedCount },
+    ];
+    const intro = () => container.querySelector(".intro");
+
+    beforeEach(() => {
+      stored = { intro: true };
+      api.listNotes.mockResolvedValue([]);
+      api.listNoteFolders.mockResolvedValue(folders(0));
+    });
+
+    it.each(["hangar", "hangarNarrow", "paper"] as const)(
+      "stands in the empty state's place for a new person (%s)",
+      async (variant) => {
+        await render(variant);
+        expect(intro()?.querySelectorAll("li")).toHaveLength(3);
+        expect(intro()?.closest("dialog")).toBeNull();
+        const news = Array.from(container.querySelectorAll("button")).filter(
+          (element) => element.textContent === t("notes.new"),
+        );
+        expect(news).toHaveLength(1);
+        // Nothing is made or stored unasked.
+        expect(api.createNote).not.toHaveBeenCalled();
+        expect(api.setSettings).not.toHaveBeenCalled();
+      },
+    );
+
+    it("goes for good with one click", async () => {
+      await render();
+      await click(button(t("intro.skip")));
+      expect(api.setSettings).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ intro: false }),
+      );
+      expect(intro()).toBeNull();
+      expect(container.textContent).toContain(t("notes.emptyTitle"));
+      await frames();
+      expect(document.activeElement?.textContent).toBe(t("notes.new"));
+    });
+
+    it("starts the first note", async () => {
+      await render();
+      await click(button(t("notes.new")));
+      expect(intro()).toBeNull();
+      expect(api.createNote).not.toHaveBeenCalled();
+    });
+
+    it("puts a new note on the desktop when asked to", async () => {
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.createNote).toHaveBeenCalledWith(GENERAL, t("notes.untitled"));
+      expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
+      expect(api.deleteEmptyNote).not.toHaveBeenCalled();
+    });
+
+    it("makes one sticky note of a double click, and another one only when asked again", async () => {
+      let arrive: (note: unknown) => void = () => undefined;
+      const slow = () =>
+        new Promise((resolve) => {
+          arrive = resolve;
+        });
+      api.createNote.mockImplementation(slow);
+      await render();
+      const make = button(t("intro.desktopDo"));
+      await click(make);
+      await click(make);
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+      // Made already, but the introduction still stands there until the counts are back.
+      let count: (list: unknown) => void = () => undefined;
+      api.listNoteFolders.mockReturnValueOnce(
+        new Promise((resolve) => {
+          count = resolve;
+        }),
+      );
+      arrive(opened(A, "Notiz 1", { autoTitled: true, text: "" }));
+      await settle();
+      expect(api.toDesktop).toHaveBeenCalledTimes(1);
+      await click(make);
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+      count(folders(0));
+      await settle();
+      await click(button(t("intro.desktopDo")));
+      expect(api.createNote).toHaveBeenCalledTimes(2);
+    });
+
+    it("can be asked again after making a sticky note failed", async () => {
+      api.createNote.mockRejectedValueOnce("broken");
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.toDesktop).not.toHaveBeenCalled();
+      await click(button(t("intro.desktopDo")));
+      expect(api.toDesktop).toHaveBeenCalledTimes(1);
+    });
+
+    it("makes one note of a double click on New note, once something is typed", async () => {
+      await render();
+      const make = button(t("notes.new"));
+      await click(make);
+      await click(make);
+      expect(api.createNote).not.toHaveBeenCalled();
+      await type("Milch");
+      await settle();
+      expect(api.createNote).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves no empty note behind when its window does not open", async () => {
+      api.toDesktop.mockRejectedValue("broken");
+      await render();
+      await click(button(t("intro.desktopDo")));
+      expect(api.deleteEmptyNote).toHaveBeenCalledWith(GENERAL, A);
+    });
+
+    it("opens the command search", async () => {
+      await render();
+      await click(button(t("palette.open")));
+      expect(container.querySelector(".command-palette")).not.toBeNull();
+    });
+
+    it("is over, unseen, once there are notes, archived ones too", async () => {
+      api.listNoteFolders.mockResolvedValue(folders(0, 1));
+      await render();
+      expect(intro()).toBeNull();
+      expect(api.setSettings).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ intro: false }),
+      );
+    });
+
+    it("stays away after an update, read-only and when the notes did not load", async () => {
+      stored = {};
+      await render();
+      expect(intro()).toBeNull();
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      stored = { intro: true };
+      api.getStatus.mockResolvedValue({
+        ...writable,
+        access: { state: "readOnly", reason: "otherWriter" },
+      });
+      await render();
+      expect(intro()).toBeNull();
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      api.getStatus.mockResolvedValue(writable);
+      api.listNotes.mockRejectedValue("broken");
+      await render();
+      expect(intro()).toBeNull();
+      expect(api.setSettings).not.toHaveBeenCalled();
+    });
+
+    it("comes back from Help, in a dialog", async () => {
+      stored = {};
+      api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+      await render();
+      await openAppMenu(t("menu.help"));
+      await click(appMenuItem(t("intro.title")));
+      await frames();
+      const dialog = container.querySelector("dialog");
+      expect(dialog?.querySelectorAll(".intro-step")).toHaveLength(3);
+      expect(dialog?.textContent).not.toContain(t("intro.skip"));
+      await click(button(t("intro.desktopDo")));
+      await frames();
+      await settle();
+      expect(container.querySelector("dialog")).toBeNull();
+      expect(api.toDesktop).toHaveBeenCalledWith(GENERAL, A);
+    });
   });
 
   it("opens a row's menu with Shift+F10 and puts the note on the desktop from it", async () => {
@@ -3568,6 +3853,95 @@ describe("notes area: a note changed outside", () => {
     ]);
   });
 
+  it("has every typed and appended text on disk exactly once, in any order (ADR 0068)", async () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const random = seeded(seed);
+      const start = opened(A, "Einkaufen");
+      const disk = slowDisk(start.text, start.version);
+      api.readNote.mockResolvedValue(start);
+      await render();
+      await click(rowButton("Einkaufen"));
+      api.readNote.mockImplementation(async () => ({ ...start, ...(await disk.read()) }));
+      api.writeNote.mockImplementation(
+        (_folder: unknown, _id: string, text: string, base: string) => disk.write(text, base),
+      );
+      const step = async (fail = false) => {
+        const next = disk.next();
+        if (next === null) return false;
+        await act(async () => {
+          next(fail);
+          await Promise.resolve();
+        });
+        await settle();
+        return true;
+      };
+      const drain = async () => {
+        for (let round = 0; round < 4; round++) {
+          await flushHub();
+          while (await step());
+        }
+      };
+      const outside = async () => {
+        await act(async () => {
+          api.handlers.get("notes-changed")?.();
+          await Promise.resolve();
+        });
+        await settle();
+      };
+      const written: string[] = [];
+      let appends = 0;
+      for (let move = 0; move < 40; move++) {
+        const what = random(10);
+        if (what < 3) {
+          const token = `t${String(move)}`;
+          written.push(token);
+          const lines = editor.text.split("\n");
+          const at = random(lines.length);
+          editor.text = lines
+            .map((line, index) => (index === at ? `${line} ${token}` : line))
+            .join("\n");
+          await type(editor.text);
+        } else if (what === 3 && appends < 3) {
+          appends += 1;
+          written.push(`a${String(move)}`);
+          disk.append(`a${String(move)}`);
+        } else if (what === 4) {
+          await flushHub();
+        } else if (what === 5) {
+          await outside();
+        } else {
+          await step(random(6) === 0);
+        }
+      }
+      await drain();
+      await outside();
+      await drain();
+      for (const token of written) {
+        expect(timesIn(disk.text(), token), `seed ${String(seed)}: ${token}`).toBe(1);
+      }
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  }, 120_000);
+
+  it("keeps the typed text and one appended outside without asking (ADR 0068)", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    const shown = editor.text;
+    api.writeNote.mockRejectedValueOnce("changed").mockResolvedValue("v-10");
+    api.readNote.mockResolvedValue(
+      opened(A, "Einkaufen", { text: `${shown}\n\nclip\n`, version: "v-9" }),
+    );
+    await type("Einkaufen\nmeine Fassung");
+    await flushHub();
+    const merged = "Einkaufen\nmeine Fassung\n\nclip\n";
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, merged, "v-9");
+    expect(editor.text).toBe(merged);
+    expect(container.querySelector(".note-unsaved")).toBeNull();
+  });
+
   it("keeps the text, offers reload and copy, and reloads only after asking", async () => {
     await render();
     await click(rowButton("Einkaufen"));
@@ -3588,16 +3962,18 @@ describe("notes area: a note changed outside", () => {
     // "Reload" asks in the notice first; going back changes nothing.
     await click(button(t("notes.reloadNote")));
     expect(alertText()).toContain(t("notes.reloadDiscards"));
-    expect(api.readNote).toHaveBeenCalledTimes(1);
+    // The start, and the look whether the file was only appended to (ADR 0068).
+    expect(api.readNote).toHaveBeenCalledTimes(2);
     await click(button(t("notes.reloadCancel")));
     expect(alertText()).toContain(t("error.changed"));
-    expect(api.readNote).toHaveBeenCalledTimes(1);
+    // The start, and the look whether the file was only appended to (ADR 0068).
+    expect(api.readNote).toHaveBeenCalledTimes(2);
     // Confirmed: the note as its file is now, and saving goes on with that version.
     api.readNote.mockResolvedValue(opened(A, "Einkaufen", { text: "Von außen", version: "v-9" }));
     api.writeNote.mockResolvedValue("v-10");
     await click(button(t("notes.reloadNote")));
     await click(button(t("notes.reloadConfirm")));
-    expect(api.readNote).toHaveBeenCalledTimes(2);
+    expect(api.readNote).toHaveBeenCalledTimes(3);
     expect(editor.text).toBe("Von außen");
     expect(container.querySelector(".notice-float [role='alert']")).toBeNull();
     expect(container.querySelector(".note-unsaved")).toBeNull();
@@ -4327,7 +4703,7 @@ describe("notes area: Help's Check for updates", () => {
   it("is not in Help in a build that does not update itself", async () => {
     await render("hangar");
     await openAppMenu(t("menu.help"));
-    expect(helpLabels()).toEqual([t("menu.keys"), t("menu.licenses")]);
+    expect(helpLabels()).toEqual([t("intro.title"), t("menu.keys"), t("menu.licenses")]);
   });
 
   it.each(ALL_LOOKS)(
@@ -4338,7 +4714,12 @@ describe("notes area: Help's Check for updates", () => {
       await scrolling(async (scrolled) => {
         await render(look);
         await openAppMenu(t("menu.help"));
-        expect(helpLabels()).toEqual([t("menu.keys"), t("update.check"), t("menu.licenses")]);
+        expect(helpLabels()).toEqual([
+          t("intro.title"),
+          t("menu.keys"),
+          t("update.check"),
+          t("menu.licenses"),
+        ]);
         await click(appMenuItem(t("update.check")));
         await frames();
         expect(currentPlaces()).toEqual([t("notes.settings")]);
@@ -4468,8 +4849,13 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
       ]),
     ).toEqual([
       [t("note.allNotes"), "3"],
+      // "Today" and the calendar (ADR 0062), places without a count.
+      [t("day.today"), null],
+      [t("calendar.title"), null],
       // The open tasks of what the list shows (ADR 0016), a place without a count.
       [t("tasks.title"), null],
+      // Questions over all notes (ADR 0070).
+      [t("ask.title"), null],
       // The locked notes (ADR 0053), counted once there are any.
       [t("locked.title"), null],
       ["shop", "1"],
@@ -4497,8 +4883,13 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     );
     expect(stops).toEqual([navItem(t("note.allNotes"))]);
     await press(navItem(t("note.allNotes")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("day.today")));
+    await press(navItem(t("day.today")), "ArrowDown");
+    await press(navItem(t("calendar.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("tasks.title")));
     await press(navItem(t("tasks.title")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("ask.title")));
+    await press(navItem(t("ask.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("locked.title")));
     await press(navItem(t("locked.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem("shop"));
@@ -4520,13 +4911,14 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     await render(look);
     const row = Array.from(container.querySelectorAll<HTMLButtonElement>(".nav-foot button"));
     expect(row.map((item) => [item.getAttribute("aria-label"), item.title])).toEqual([
+      [t("later.title"), t("later.title")],
       [t("archive.title"), t("archive.title")],
       [t("notes.trash"), t("notes.trash")],
       [t("notes.settings"), t("notes.settings")],
       [t("nav.darkTheme"), t("nav.darkTheme")],
     ]);
     // Icons only: no visible text.
-    expect(row.map((item) => item.textContent)).toEqual(["", "", "", ""]);
+    expect(row.map((item) => item.textContent)).toEqual(["", "", "", "", ""]);
     await click(navItem(t("notes.settings")));
     expect(currentPlaces()).toEqual([t("notes.settings")]);
     expect(navItem(t("notes.settings")).getAttribute("aria-current")).toBe("page");
@@ -4708,6 +5100,24 @@ describe("notes area: a narrow window", () => {
       expect(container.querySelector(".nav")).not.toBeNull();
       // A narrow window never stores the folded state: it is the window's, not the person's.
       expect(api.setSidebarOpen).not.toHaveBeenCalled();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it("keeps the sidebar open for the Escape that ends a composition in a name", async () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+    try {
+      withProjects();
+      await render();
+      await click(edgeToggle());
+      const color = container.querySelector(".nav-dialog .nav-color");
+      if (!color) throw new Error("color missing");
+      await press(color, "F2");
+      const name = container.querySelector(".nav-dialog input");
+      if (!name) throw new Error("name field missing");
+      await press(name, "Escape", { isComposing: true });
+      expect(container.querySelector(".nav-dialog input")).not.toBeNull();
     } finally {
       width.mockRestore();
     }
@@ -5633,19 +6043,27 @@ describe("notes area: the sidebar's colors", () => {
       );
     expect(order()).toEqual([
       "all",
+      "day",
+      "calendar",
       "tasks",
+      "ask",
       "locked",
       "categories-new",
       "color:mint",
       "color:sky",
+      "later",
       "archive",
       "trash",
       "settings",
       "theme",
     ]);
     await press(navItem(t("note.allNotes")), "ArrowDown");
+    expect(document.activeElement).toBe(navItem(t("day.today")));
+    await press(navItem(t("day.today")), "ArrowDown");
+    await press(navItem(t("calendar.title")), "ArrowDown");
     expect(document.activeElement).toBe(navItem(t("tasks.title")));
     await press(navItem(t("tasks.title")), "ArrowDown");
+    await press(navItem(t("ask.title")), "ArrowDown");
     await press(navItem(t("locked.title")), "ArrowDown");
     const add = container.querySelector<HTMLElement>('[data-nav="categories-new"]');
     expect(document.activeElement).toBe(add);
@@ -6103,7 +6521,7 @@ describe("notes area: the app menu", () => {
       const key = parts.at(-1) ?? "";
       const shift = parts.includes(t("key.shift"));
       const event = {
-        key: shift ? key.toUpperCase() : key.toLowerCase(),
+        key: shift || /^F\d+$/.test(key) ? key.toUpperCase() : key.toLowerCase(),
         code: /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`,
         ctrlKey: parts.includes(t("key.ctrl")),
         shiftKey: shift,
@@ -6114,7 +6532,9 @@ describe("notes area: the app menu", () => {
         matchHubShortcut(event, platform) !== null ||
         matchLevelShortcut(event, platform) !== null ||
         matchSidebarShortcut(event, platform) ||
+        matchFocusShortcut(event, platform) ||
         matchPrintShortcut(event, platform) ||
+        matchPaletteShortcut(event, platform) !== null ||
         matchFindShortcut(event, platform) !== null;
       expect(answered, `${label}: ${hint}`).toBe(true);
     }
@@ -6729,6 +7149,102 @@ describe("notes area: categories (ADR 0011)", () => {
   });
 });
 
+describe("notes area: moving a task on the calendar (ADR 0062)", () => {
+  const TEXT = "Einkaufen\r\n\r\n- [ ] Milch @2026-12-23 09:00 @weekly\r\n";
+  const found = (): OpenTasks => ({
+    cut: false,
+    notes: [
+      {
+        folderKey: "general",
+        path: null,
+        id: A,
+        title: "Einkaufen",
+        version: "v-read",
+        updatedAt: 1,
+        color: "mint",
+        onDesktop: false,
+        tasks: [{ line: 2, text: "Milch", due: "2026-12-23", time: "09:00", repeat: "weekly" }],
+      },
+    ],
+  });
+
+  it("gives the focus back to the sidebar entry, not to the button of the note of today", async () => {
+    await render("hangar");
+    await click(navItem(t("day.today")));
+    expect(currentPlaces()).toEqual([t("day.today")]);
+    await act(async () => {
+      button(t("notes.back")).click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(document.activeElement).toBe(navItem(t("day.today")));
+  });
+
+  async function moveOneDay() {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 23, 12, 0, 0));
+    api.openTasks.mockResolvedValue(found());
+    await render("hangar");
+    await click(navItem(t("calendar.title")));
+    const task = container.querySelector<HTMLElement>(".cal-list .task-text");
+    if (!task) throw new Error("task missing");
+    await press(task, " ");
+    await press(document.body, "ArrowRight");
+    await press(document.body, "Enter");
+    vi.useRealTimers();
+  }
+
+  it("changes only the date, against the version read, and undoes it", async () => {
+    api.readNote.mockResolvedValue(opened(A, "Einkaufen", { text: TEXT, version: "v-read" }));
+    api.writeNote.mockResolvedValue("v-moved");
+    await moveOneDay();
+    expect(api.writeNote).toHaveBeenCalledWith(
+      GENERAL,
+      A,
+      TEXT.replace("2026-12-23", "2026-12-24"),
+      "v-read",
+    );
+    await click(button(t("notes.undo")));
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, TEXT, "v-moved");
+  });
+
+  it("saves what was typed before Undo, which then leaves the text alone", async () => {
+    // A file as the backend keeps it: a write against another version is refused.
+    let file = { text: TEXT, version: "v-read" };
+    api.readNote.mockImplementation(() => Promise.resolve(opened(A, "Einkaufen", file)));
+    api.writeNote.mockImplementation(
+      (_folder: unknown, _id: string, text: string, expected: string) => {
+        if (expected !== file.version) {
+          // The backend answers with a bare code.
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          return Promise.reject("changed");
+        }
+        file = { text, version: `${file.version}+` };
+        return Promise.resolve(file.version);
+      },
+    );
+    await moveOneDay();
+    await click(button(t("notes.back")));
+    await click(rowButton("Einkaufen"));
+    const typed = `${file.text}Brot\r\n`;
+    await act(async () => {
+      editor.text = typed;
+      editor.options?.onChange(typed);
+      await Promise.resolve();
+    });
+    await click(button(t("notes.undo")));
+    expect(file.text).toBe(typed);
+  });
+
+  it("writes nothing into a note changed since it was read, and says so", async () => {
+    api.readNote.mockResolvedValue(
+      opened(A, "Einkaufen", { text: `new\n${TEXT}`, version: "v-other" }),
+    );
+    await moveOneDay();
+    expect(api.writeNote).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(t("calendar.changed", { title: "Einkaufen" }));
+  });
+});
+
 describe("notes area: open tasks and links between notes (ADR 0016)", () => {
   const tasks = (extra: Partial<OpenTasks["notes"][number]> = {}): OpenTasks => ({
     cut: false,
@@ -6902,6 +7418,57 @@ describe("notes area: open tasks and links between notes (ADR 0016)", () => {
     await vi.waitFor(() => {
       expect(editor.found.map(({ action }) => action)).toEqual(["find"]);
     });
+  });
+
+  it("keeps the cards of the preview, and the focus on one, when the window renders again", async () => {
+    const path = `files/${"1".repeat(32)}/a.txt`;
+    api.readNoteFile.mockResolvedValue({ name: "a.txt", size: 3, action: "open" });
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Einkaufen", { text: `[a.txt](${path})` })),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.preview")));
+    await act(async () => {
+      await import("./markdownPreview");
+    });
+    await settle();
+    const card = container.querySelector<HTMLButtonElement>(".note-preview button.note-file-card");
+    if (!card) throw new Error("no card");
+    card.focus();
+    await rerender("hangar");
+    await rerender("hangar");
+    await pressWindow("Shift", {});
+    await settle();
+    expect(container.querySelector(".note-preview button.note-file-card")).toBe(card);
+    expect(document.activeElement).toBe(card);
+  });
+
+  it("asks about a changed file, and opens it only on Open anyway", async () => {
+    const path = `files/${"1".repeat(32)}/a.txt`;
+    api.readNoteFile.mockResolvedValue({ name: "a.txt", size: 3, action: "open" });
+    api.openNoteFile.mockRejectedValueOnce("file-changed").mockResolvedValue("open");
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Einkaufen", { text: `[a.txt](${path})` })),
+    );
+    await render();
+    await click(rowButton("Einkaufen"));
+    await click(button(t("notes.preview")));
+    await act(async () => {
+      await import("./markdownPreview");
+    });
+    await settle();
+    const card = container.querySelector<HTMLButtonElement>(".note-preview button.note-file-card");
+    if (!card) throw new Error("no card");
+    await click(card);
+    expect(alertText()).toContain(t("files.changed"));
+    expect(alertText()).toContain(t("files.reveal"));
+    await click(button(t("files.openAnyway")));
+    expect(api.openNoteFile.mock.calls.map((call: unknown[]) => call[2])).toEqual([
+      "open",
+      "anyway",
+    ]);
+    expect(container.textContent).not.toContain(t("files.changed"));
   });
 
   it("says so when a repeating task's tick can no longer be undone", async () => {
@@ -8155,6 +8722,55 @@ describe("notes area: shared project notes (ADR 0021)", () => {
     expect(container.querySelector(".shared-page")).toBeNull();
   });
 
+  it("shows a shared note alone, and Escape goes step by step (ADR 0063)", async () => {
+    const actual = await vi.importActual<typeof import("./editor")>("./editor");
+    editor.real = actual.createNoteEditor;
+    try {
+      shared.sharedStatus.mockResolvedValue(OPEN);
+      shared.sharedList.mockResolvedValue([
+        { id: SHARED_ID, title: "Plan", createdAt: 1, updatedAt: 2, color: "lemon" },
+      ]);
+      shared.sharedRead.mockResolvedValue({
+        id: SHARED_ID,
+        title: "Plan",
+        text: "Hallo",
+        version: V1,
+        createdAt: 1,
+        updatedAt: 2,
+      });
+      await showShop();
+      await pressWindow("F11");
+      const focused = () =>
+        container.querySelector(".notes-shell")?.hasAttribute("data-focus") === true;
+      expect(focused()).toBe(false);
+      await click(rowButton("Plan"));
+      const content = container.querySelector<HTMLElement>(".shared-page .cm-content");
+      if (content === null) throw new Error("no editor");
+
+      await pressWindow("F11");
+      expect(focused()).toBe(true);
+      await press(content, "f", { code: "KeyF", ctrlKey: true });
+      const field = container.querySelector<HTMLInputElement>(".cm-find input");
+      if (field === null) throw new Error("no search");
+      await press(field, "Escape");
+      expect(container.querySelector(".cm-find")).toBeNull();
+      expect(focused()).toBe(true);
+      await press(content, "Escape");
+      expect(focused()).toBe(false);
+      expect(container.querySelector(".shared-page .cm-content")).toBe(content);
+
+      // The level's key saves and leaves the note, and the mode goes with it.
+      await pressWindow("F11");
+      expect(focused()).toBe(true);
+      await pressWindow("1", { code: "Digit1", ctrlKey: true });
+      await settle();
+      expect(container.querySelector(".shared-page")).toBeNull();
+      expect(focused()).toBe(false);
+    } finally {
+      editor.real = null;
+    }
+  });
+
   it("shows a shared note's earlier versions after saving and brings one back (ADR 0023)", async () => {
     shared.sharedStatus.mockResolvedValue(OPEN);
     shared.sharedList.mockResolvedValue([
@@ -8308,6 +8924,10 @@ describe("notes area: shared project notes (ADR 0021)", () => {
       await Promise.resolve();
     });
     await settle();
+    expect(container.querySelector(".shared-page")).not.toBeNull();
+    // The second click of a double click came before the warning could be seen.
+    now.mockReturnValue(5_000_300);
+    await click(button(t("notes.backToNotes")));
     expect(container.querySelector(".shared-page")).not.toBeNull();
     // The person's second try within 10 s leaves.
     now.mockReturnValue(5_009_999);
@@ -10404,5 +11024,1556 @@ describe("notes area, many notes at once (ADR 0055)", () => {
     await show({ ...app, language: "en", t: english });
     expect(rowButton("Einkaufen").textContent).toContain(english("selection.selected"));
     expect(rowButton("Einkaufen").textContent).not.toContain(t("selection.selected"));
+  });
+});
+
+describe("notes area: the command search (ADR 0059)", () => {
+  beforeEach(() => {
+    editor.selected = false;
+    editor.formatted = [];
+    editor.edits = [];
+  });
+  afterEach(() => {
+    lockedNotes.backend = null;
+  });
+
+  const palette = () => container.querySelector<HTMLDialogElement>(".command-palette");
+  function field(): HTMLInputElement {
+    const found = container.querySelector<HTMLInputElement>(".command-field input");
+    if (!found) throw new Error("the command search is closed");
+    return found;
+  }
+  const names = () =>
+    Array.from(container.querySelectorAll(".command-label")).map((each) => each.textContent);
+  const chosen = () =>
+    container.querySelector('.command-row[aria-selected="true"] .command-label')?.textContent;
+  const text = () => {
+    const found = container.querySelector<HTMLElement>(".note-editor .cm-content");
+    if (!found) throw new Error("no editor");
+    return found;
+  };
+  const ctrlK = (at: Element = document.body) => press(at, "k", { code: "KeyK", ctrlKey: true });
+  const ctrlShiftP = (at: Element = document.body) =>
+    press(at, "P", { code: "KeyP", ctrlKey: true, shiftKey: true });
+  async function search(query: string) {
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", query, field());
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+  }
+  /** Chooses with Enter, then waits for the command, which runs after the search is gone. */
+  async function enter() {
+    await press(field(), "Enter");
+    await frames();
+  }
+  async function openEinkaufen(variant: Variant = "hangar") {
+    await render(variant);
+    await click(rowButton("Einkaufen"));
+  }
+
+  it("opens with Ctrl+K and with Ctrl+Shift+P, and the same keys close it", async () => {
+    await render("hangar");
+    await ctrlK();
+    expect(palette()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+    await ctrlK(field());
+    expect(palette()).toBeNull();
+    await ctrlShiftP();
+    expect(palette()).not.toBeNull();
+    await ctrlShiftP(field());
+    expect(palette()).toBeNull();
+  });
+
+  it("leaves the keys of a composition to the input method", async () => {
+    await openEinkaufen();
+    await ctrlK();
+    // WebKit tells the end of the composition before the key that ended it.
+    for (const init of [{ isComposing: true }, ENDED_BEFORE]) {
+      await press(field(), "Escape", init);
+      await press(field(), "Enter", init);
+      await frames();
+      expect(palette()).not.toBeNull();
+    }
+    await press(field(), "Escape");
+    expect(palette()).toBeNull();
+  });
+
+  it("offers each spacing of list and sidebar and saves the chosen one", async () => {
+    api.setSettings.mockImplementation((settings) => Promise.resolve(settings));
+    await render("hangar");
+    for (const [density, key] of [
+      ["compact", "settings.densityCompact"],
+      ["airy", "settings.densityAiry"],
+      ["normal", "settings.densityNormal"],
+    ] as const) {
+      const name = t("palette.density", { name: t(key) });
+      await ctrlK();
+      await search(name);
+      expect(chosen()).toBe(name);
+      await enter();
+      expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ density }));
+    }
+  });
+
+  it("finds a symbol for the open note by its name", async () => {
+    api.setNoteSymbol.mockResolvedValue("star");
+    await openEinkaufen();
+    await ctrlK();
+    expect(names()).not.toContain(t("palette.symbol", { name: t("symbol.star") }));
+    await search(t("symbol.star"));
+    expect(chosen()).toBe(t("palette.symbol", { name: t("symbol.star") }));
+    await enter();
+    expect(api.setNoteSymbol).toHaveBeenCalledWith(GENERAL, A, "star");
+    expect(container.querySelector(".note-title .note-symbol")).not.toBeNull();
+  });
+
+  it("opens from the menu View, with its key", async () => {
+    await render("hangar");
+    await openAppMenu(t("menu.view"));
+    const item = appMenuItem(t("palette.open"));
+    expect(item.querySelector(".menu-hint")?.textContent).toBe("Strg+K");
+    await click(item);
+    await frames();
+    expect(document.activeElement).toBe(field());
+    // It does not offer itself.
+    expect(names()).not.toContain(t("palette.open"));
+  });
+
+  it("leaves Ctrl+K to the link while words are selected in the note", async () => {
+    await openEinkaufen();
+    text().focus();
+    editor.selected = true;
+    await ctrlK(text());
+    expect(palette()).toBeNull();
+    expect(editor.formatted.map(({ format }) => format)).toEqual(["link"]);
+    // Ctrl+Shift+P is always the search's, and without a selection Ctrl+K is as well.
+    await ctrlShiftP(text());
+    expect(palette()).not.toBeNull();
+    await press(field(), "Escape");
+    editor.selected = false;
+    await ctrlK(text());
+    expect(palette()).not.toBeNull();
+    expect(editor.formatted).toHaveLength(1);
+  });
+
+  it("gives the focus back to the text on Escape, and before a command runs", async () => {
+    await openEinkaufen();
+    text().focus();
+    await ctrlK(text());
+    await press(field(), "Escape");
+    expect(palette()).toBeNull();
+    expect(document.activeElement).toBe(text());
+
+    await ctrlK(text());
+    await search("fett");
+    expect(chosen()).toBe(t("format.bold"));
+    await enter();
+    expect(palette()).toBeNull();
+    expect(document.activeElement).toBe(text());
+    expect(editor.formatted.map(({ format }) => format)).toEqual(["bold"]);
+  });
+
+  it("puts a table into the note", async () => {
+    await openEinkaufen();
+    text().focus();
+    await ctrlK(text());
+    await search("tabelle");
+    expect(chosen()).toBe(t("table.insert"));
+    await enter();
+    expect(editor.formatted.map(({ format }) => format)).toEqual(["table"]);
+  });
+
+  it("finds a color by its word and gives it to the note", async () => {
+    api.setNoteColor.mockResolvedValue("sky");
+    await openEinkaufen();
+    await ctrlK();
+    await search("blau");
+    // "Himmel" is called "Arbeit" here and is still found as a blue.
+    expect(names()).toContain(t("palette.color", { name: "Arbeit" }));
+    await search("arbeit");
+    expect(chosen()).toBe(t("palette.color", { name: "Arbeit" }));
+    await enter();
+    expect(api.setNoteColor).toHaveBeenCalledWith(expect.anything(), A, "sky");
+  });
+
+  it("puts the note on the desktop and prints it with the menus' own handlers", async () => {
+    await openEinkaufen();
+    await ctrlK();
+    await search("drucken");
+    expect(names()).toEqual([t("notes.print")]);
+    await press(field(), "Escape");
+    await ctrlK();
+    await search("auf den desktop");
+    expect(chosen()).toBe(t("notes.toDesktop"));
+    await enter();
+    expect(api.toDesktop).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers nothing of a note while none is open, and nothing that deletes for good", async () => {
+    await render("hangar");
+    await click(navItem(t("notes.trash")));
+    await ctrlK();
+    expect(headings()).toEqual([t("palette.general")]);
+    expect(names()).not.toContain(t("notes.delete"));
+    expect(names().filter((name) => /endgültig|leeren/i.test(name))).toEqual([]);
+    expect(names()).toContain(t("notes.new"));
+  });
+
+  it("deletes into the trash only, and never lists that under the last commands", async () => {
+    await openEinkaufen();
+    await ctrlK();
+    await search("löschen");
+    expect(chosen()).toBe(t("notes.delete"));
+    await enter();
+    expect(api.deleteNote).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".notice-text")?.textContent).toContain("Einkaufen");
+    await ctrlK();
+    expect(container.querySelector(".command-heading")?.textContent).not.toBe(t("palette.recent"));
+  });
+
+  it("lists the last commands on top of the empty field", async () => {
+    await render("hangar");
+    await ctrlK();
+    await search("tastenkürzel");
+    await enter();
+    const close = container.querySelector<HTMLButtonElement>(".keys-head button");
+    if (!close) throw new Error("the shortcuts did not open");
+    // Not over another dialog.
+    await ctrlK();
+    expect(palette()).toBeNull();
+    await click(close);
+    await ctrlK();
+    expect(container.querySelector(".command-heading")?.textContent).toBe(t("palette.recent"));
+    expect(names()[0]).toBe(t("menu.keys"));
+    expect(names().filter((name) => name === t("menu.keys"))).toHaveLength(1);
+  });
+
+  it("chooses with the arrows, Home and End, and names the choice to a screen reader", async () => {
+    await render("hangar");
+    await ctrlK();
+    const all = names();
+    const told = () => {
+      const id = field().getAttribute("aria-activedescendant") ?? "";
+      return document.getElementById(id)?.querySelector(".command-label")?.textContent;
+    };
+    expect(told()).toBe(all[0]);
+    await press(field(), "ArrowDown");
+    expect(told()).toBe(all[1]);
+    await press(field(), "End");
+    expect(told()).toBe(all.at(-1));
+    await press(field(), "ArrowDown");
+    expect(told()).toBe(all[0]);
+    await press(field(), "ArrowUp");
+    expect(told()).toBe(all.at(-1));
+    await press(field(), "Home");
+    expect(chosen()).toBe(all[0]);
+    // Tab does not leave the search.
+    await press(field(), "Tab");
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("leaves Enter and the arrows to a word being composed", async () => {
+    await render("hangar");
+    await ctrlK();
+    const first = chosen();
+    await press(field(), "ArrowDown", { isComposing: true });
+    expect(chosen()).toBe(first);
+    await press(field(), "Enter", { isComposing: true });
+    expect(palette()).not.toBeNull();
+  });
+
+  it("says so when nothing fits, and Enter does nothing then", async () => {
+    await render("hangar");
+    await ctrlK();
+    await search("qqq");
+    expect(container.querySelector(".command-none")?.textContent).toBe(
+      t("palette.none", { query: "qqq" }),
+    );
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+    await press(field(), "Enter");
+    expect(palette()).not.toBeNull();
+  });
+
+  it("keeps the window's keys away from the notes behind it", async () => {
+    withProjects();
+    await openEinkaufen();
+    const saved = editor.text;
+    await ctrlK();
+    const before = chosenTabs();
+    api.createNote.mockClear();
+    await press(field(), "2", { code: "Digit2", ctrlKey: true });
+    await press(field(), "N", { code: "KeyN", ctrlKey: true, shiftKey: true });
+    await press(field(), "F2");
+    await press(field(), "f", { code: "KeyF", ctrlKey: true });
+    await press(field(), "b", { code: "KeyB", ctrlKey: true });
+    await search("ein Text");
+    expect(chosenTabs()).toEqual(before);
+    expect(api.createNote).not.toHaveBeenCalled();
+    expect(editor.formatted).toEqual([]);
+    expect(editor.text).toBe(saved);
+    expect(palette()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
+  const headings = () =>
+    Array.from(container.querySelectorAll(".command-heading")).map((each) => each.textContent);
+  const noteHeadingOf = (title: string) => t("palette.noteNamed", { title });
+  const ids = () =>
+    Array.from(container.querySelectorAll(".command-row")).map((each) =>
+      each.getAttribute("data-command"),
+    );
+
+  it("names the open note, and offers nothing for it while several others are selected", async () => {
+    threeNotes();
+    await openEinkaufen();
+    await clickWith(rowButton("Projekt"), COMMAND);
+    await ctrlK();
+    // One selected note is no group yet: the heading says which note is meant.
+    expect(headings()).toContain(noteHeadingOf("Einkaufen"));
+    await press(field(), "Escape");
+
+    await clickWith(rowButton("Ideen"), COMMAND);
+    expect(container.querySelector(".selection-bar")).not.toBeNull();
+    await ctrlK();
+    expect(headings()).toEqual([t("palette.general")]);
+    expect(ids()).not.toContain("undo");
+    expect(ids()).not.toContain("find");
+    await search("löschen");
+    expect(names()).not.toContain(t("notes.delete"));
+    await enter();
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("closes when several notes get selected behind it", async () => {
+    threeNotes();
+    await openEinkaufen();
+    await clickWith(rowButton("Projekt"), COMMAND);
+    await ctrlK();
+    await clickWith(rowButton("Ideen"), COMMAND);
+    expect(palette()).toBeNull();
+  });
+
+  it("closes when another note opens behind it, and does not take the focus back", async () => {
+    await openEinkaufen();
+    const before = button(t("tray.today"));
+    before.focus();
+    await ctrlK(before);
+    await search("löschen");
+    await click(rowButton("Projekt"));
+    expect(palette()).toBeNull();
+    // What is still being typed presses nothing: a space on that button would.
+    expect(document.activeElement).not.toBe(before);
+    await frames();
+    expect(document.activeElement).not.toBe(before);
+    expect(api.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it("closes when the open note goes away, and when the view changes", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await ctrlK();
+    await click(button(t("notes.backToList")));
+    expect(palette()).toBeNull();
+
+    await ctrlK();
+    expect(palette()).not.toBeNull();
+    await click(navItem(t("notes.trash")));
+    expect(palette()).toBeNull();
+  });
+
+  it("stays, with its choice, when a draft only becomes a note", async () => {
+    await render("hangar");
+    await click(button(t("tray.today")));
+    await ctrlK();
+    const before = chosen();
+    expect(ids()).not.toContain("delete");
+    await type("Zahnarzt um 10");
+    expect(api.createTodayNote).toHaveBeenCalledTimes(1);
+    expect(palette()).not.toBeNull();
+    expect(ids()).toContain("delete");
+    expect(chosen()).toBe(before);
+  });
+
+  /** A key as it comes to the page's text; `true` when something held it back. */
+  const heldBack = (key: string, repeat: boolean) => {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      code: key,
+      repeat,
+      bubbles: true,
+      cancelable: true,
+    });
+    text().dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const release = (key: string) =>
+    window.dispatchEvent(new KeyboardEvent("keyup", { key, code: key }));
+
+  it.each(["Enter", "Escape"])(
+    "keeps a held %s out of the note until it is let go",
+    async (key) => {
+      await openEinkaufen();
+      text().focus();
+      const close = async () => {
+        await ctrlK(text());
+        await search("fett");
+        await press(field(), key, { code: key });
+        expect(palette()).toBeNull();
+      };
+      await close();
+      expect(heldBack(key, true)).toBe(true);
+      await frames();
+      expect(heldBack(key, true)).toBe(true);
+      // Another key is not held back meanwhile.
+      expect(heldBack("x", true)).toBe(false);
+      release(key);
+      expect(heldBack(key, true)).toBe(false);
+
+      // Let go while another window had the keys: nothing stays behind.
+      await close();
+      window.dispatchEvent(new Event("blur"));
+      expect(heldBack(key, true)).toBe(false);
+      // Neither does it when the key comes down anew.
+      await close();
+      expect(heldBack(key, false)).toBe(false);
+      expect(heldBack(key, true)).toBe(false);
+    },
+  );
+
+  it("keeps the focus in the field on a press anywhere else in the box", async () => {
+    await render("hangar");
+    await ctrlK();
+    const pressed = (selector: string) => {
+      const target = container.querySelector(selector);
+      if (!target) throw new Error(`${selector} missing`);
+      const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    for (const part of [".command-heading", ".command-foot", ".command-list", ".command-row"]) {
+      expect(pressed(part), part).toBe(true);
+    }
+    // In the field a press sets the cursor.
+    expect(pressed(".command-field input")).toBe(false);
+  });
+
+  it("opens with Ctrl+K on the page of a shared note, selected words or not", async () => {
+    withProjects();
+    const note = {
+      id: "5e6f7a8b-0000-4000-8000-000000000001",
+      title: "Plan",
+      createdAt: 1,
+      updatedAt: 2,
+      color: "lemon",
+    };
+    shared.sharedStatus.mockResolvedValue({
+      state: "unlocked",
+      uncommitted: 0,
+      ignored: false,
+      unreadable: 0,
+      resolved: [],
+    });
+    shared.sharedList.mockResolvedValue([note]);
+    shared.sharedRead.mockResolvedValue({ ...note, text: "Hallo", version: "1".repeat(64) });
+    await render("hangar");
+    await click(navItem("shop"));
+    await click(rowButton("Plan"));
+    editor.selected = true;
+    await ctrlK(text());
+    expect(palette()).not.toBeNull();
+    expect(headings()).toEqual([t("palette.general")]);
+    expect(editor.formatted).toEqual([]);
+  });
+
+  it("opens with Ctrl+K on the page of a locked note, selected words or not", async () => {
+    lockedNotes.backend = fakeBackend();
+    await render("hangar");
+    await click(navItem(t("locked.title")));
+    await settle();
+    const first = container.querySelector<HTMLElement>(".locked-list .note-row");
+    if (!first) throw new Error("no locked note");
+    await click(first);
+    await settle();
+    editor.selected = true;
+    await ctrlK(text());
+    expect(palette()).not.toBeNull();
+    // Neither this note nor the one of the private list behind it is "this note".
+    expect(headings()).toEqual([t("palette.general")]);
+    expect(names()).not.toContain(t("notes.toDesktop"));
+    // Its own search is still found.
+    expect(ids()).toContain("find");
+    await press(field(), "Escape");
+    await ctrlShiftP(text());
+    expect(palette()).not.toBeNull();
+  });
+
+  it("shows the state of a switch, and the other theme as the way to go", async () => {
+    await openEinkaufen("paper");
+    await ctrlK();
+    const checked = Array.from(container.querySelectorAll('.command-row[aria-checked="true"]')).map(
+      (each) => each.getAttribute("data-command"),
+    );
+    expect(checked).toContain("look:paper");
+    expect(checked).toContain("color:lemon");
+    expect(names()).toContain(t("nav.darkTheme"));
+    expect(names()).not.toContain(t("palette.light"));
+  });
+
+  it("names every command once and gives each an icon", async () => {
+    withProjects();
+    await openEinkaufen();
+    await ctrlK();
+    const ids = Array.from(container.querySelectorAll(".command-row")).map((each) =>
+      each.getAttribute("data-command"),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(names()).size).toBe(names().length);
+    expect(container.querySelectorAll(".command-icon:empty")).toHaveLength(0);
+  });
+});
+
+describe("notes area: groups, order and saved searches (ADR 0061)", () => {
+  const headings = () =>
+    Array.from(container.querySelectorAll(".note-group-head")).map((each) => each.textContent);
+  const WORK = { id: "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", name: "Milch", query: "milch" };
+
+  async function type(value: string) {
+    const field = container.querySelector<HTMLInputElement>(".search input");
+    if (!field) throw new Error("no search field");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await settle();
+  }
+
+  it("groups the list by date, pinned notes first, and tells each row its group", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { updatedAt: Date.now() }),
+      row(B, "Projekt", "sky", { updatedAt: 1, pinned: true }),
+    ]);
+    await render("hangar");
+    expect(headings()).toEqual([t("list.pinned"), t("list.today")]);
+    const described = rowButton("Einkaufen").getAttribute("aria-describedby") ?? "";
+    expect(container.ownerDocument.getElementById(described)?.textContent).toBe(t("list.today"));
+  });
+
+  it("moves the focus with the arrow keys across a group heading", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { updatedAt: Date.now() }),
+      row(B, "Projekt", "sky", { updatedAt: 1, pinned: true }),
+    ]);
+    await render("hangar");
+    await act(async () => {
+      rowButton("Projekt").focus();
+      rowButton("Projekt").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+      );
+      await Promise.resolve();
+    });
+    expect(container.ownerDocument.activeElement).toBe(rowButton("Einkaufen"));
+  });
+
+  it("sorts by title without date groups and stores the choice", async () => {
+    api.listNotes.mockResolvedValue([
+      row(B, "Projekt", "sky", { updatedAt: 5 }),
+      row(A, "Einkaufen", "mint", { updatedAt: 1 }),
+    ]);
+    await render("hangar");
+    expect(titles()).toEqual(["Projekt", "Einkaufen"]);
+    await click(button(`${t("list.sort")}: ${t("list.sortChanged")}`));
+    await click(menuItem(t("list.sortTitle")));
+    expect(api.setListSort).toHaveBeenCalledWith("title");
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    expect(headings()).toEqual([t("list.titles")]);
+  });
+
+  it("starts with the stored order", async () => {
+    stored = { listSort: "title" };
+    api.listNotes.mockResolvedValue([
+      row(B, "Projekt", "sky", { updatedAt: 5 }),
+      row(A, "Einkaufen", "mint", { updatedAt: 1 }),
+    ]);
+    await render("paper");
+    expect(
+      Array.from(container.querySelectorAll(".card-open"), (each) => each.textContent),
+    ).toEqual(["Einkaufen", "Projekt"]);
+    expect(headings()).toEqual([]);
+  });
+
+  it("saves the search's text under the proposed name", async () => {
+    api.createSavedSearch.mockResolvedValue(WORK);
+    await render("hangar");
+    expect(container.querySelector(".search-save")).toBeNull();
+    expect(container.textContent).not.toContain(t("savedSearch.heading"));
+    await type("milch");
+    await click(button(t("savedSearch.save")));
+    const name = container.querySelector<HTMLInputElement>(".save-search input");
+    expect(name?.value).toBe("milch");
+    await click(button(t("savedSearch.confirm")));
+    expect(api.createSavedSearch).toHaveBeenCalledWith("milch", "milch");
+    expect(navItem("Milch").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("opens a saved search and deletes it with undo", async () => {
+    api.listSavedSearches.mockResolvedValue([WORK]);
+    api.restoreSavedSearch.mockResolvedValue(WORK);
+    await render("hangar");
+    await click(navItem("Milch"));
+    expect(container.querySelector<HTMLInputElement>(".search input")?.value).toBe("milch");
+    await act(async () => {
+      navItem("Milch").dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      await Promise.resolve();
+    });
+    await click(menuItem(t("savedSearch.delete")));
+    expect(api.deleteSavedSearch).toHaveBeenCalledWith(WORK.id);
+    expect(container.textContent).not.toContain(t("savedSearch.heading"));
+    await click(button(t("notes.undo")));
+    expect(api.restoreSavedSearch).toHaveBeenCalledWith(WORK.id);
+    expect(navItem("Milch")).toBeDefined();
+  });
+
+  const searchInput = () => {
+    const field = container.querySelector<HTMLInputElement>(".search input");
+    if (!field) throw new Error("no search field");
+    return field;
+  };
+  const CAT = { id: "c-work", name: "Beruf", color: "sky" as const };
+
+  /** Both sidebar filters set, so that nothing of "Einkaufen" is shown. */
+  async function filterToProject() {
+    api.listCategories.mockResolvedValue([CAT]);
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint"),
+      row(B, "Projekt", "sky", { categories: [CAT.id] }),
+    ]);
+    api.listSavedSearches.mockResolvedValue([WORK]);
+    await render("hangar");
+    await click(navColor("Arbeit"));
+    const pill = container.querySelector<HTMLButtonElement>(".nav-pill");
+    if (!pill) throw new Error("no category");
+    await click(pill);
+    expect(titles()).toEqual(["Projekt"]);
+  }
+  const noFilter = () => {
+    expect(container.querySelector('.nav-color[aria-pressed="true"]')).toBeNull();
+    expect(container.querySelector('.nav-pill[aria-pressed="true"]')).toBeNull();
+  };
+
+  it("clears the color and category filters when a saved search is opened", async () => {
+    await filterToProject();
+    await click(navItem("Milch"));
+    noFilter();
+  });
+
+  it("clears the filters too when the search is opened from the command search", async () => {
+    await filterToProject();
+    await press(document.body, "k", { code: "KeyK", ctrlKey: true });
+    const option = container.querySelector<HTMLElement>(`[data-command="search:${WORK.id}"]`);
+    if (!option) throw new Error("command missing");
+    await click(option);
+    await frames();
+    expect(searchInput().value).toBe("milch");
+    noFilter();
+  });
+
+  it("says while naming that only the search text is saved, only with a filter set", async () => {
+    await render("hangar");
+    await type("e");
+    await click(button(t("savedSearch.save")));
+    expect(container.textContent).not.toContain(t("savedSearch.textOnly"));
+    await click(button(t("savedSearch.cancel")));
+    await click(navColor("Arbeit"));
+    await click(button(t("savedSearch.save")));
+    expect(container.querySelector(".save-search")?.textContent).toContain(
+      t("savedSearch.textOnly"),
+    );
+  });
+
+  it("tells at the field that a name of blanks is none", async () => {
+    await render("hangar");
+    await type("milch");
+    await click(button(t("savedSearch.save")));
+    const name = container.querySelector<HTMLInputElement>(".save-search input");
+    if (!name) throw new Error("no name field");
+    name.value = "   ";
+    await click(button(t("savedSearch.confirm")));
+    expect(api.createSavedSearch).not.toHaveBeenCalled();
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    const told = name.getAttribute("aria-describedby") ?? "";
+    expect(container.ownerDocument.getElementById(told)?.textContent).toBe(
+      t("savedSearch.invalidName"),
+    );
+  });
+
+  it("names the search first in the tooltip and keeps direction marks out of it", async () => {
+    api.listSavedSearches.mockResolvedValue([{ ...WORK, query: "\u202Emilch\u2066" }]);
+    await render("hangar");
+    expect(navItem("Milch").title).toBe(`Milch\nmilch\n${t("savedSearch.hint")}`);
+  });
+
+  it("turns a tab typed or pasted into the search into a blank", async () => {
+    api.createSavedSearch.mockResolvedValue({ ...WORK, query: "a b" });
+    await render("hangar");
+    await type("a\tb");
+    expect(searchInput().value).toBe("a b");
+    await click(button(t("savedSearch.save")));
+    await click(button(t("savedSearch.confirm")));
+    expect(api.createSavedSearch).toHaveBeenCalledWith("a b", "a b");
+  });
+
+  it("selects a range with Shift+click across group headings, both ways", async () => {
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { updatedAt: 1, pinned: true }),
+      row(B, "Projekt", "sky", { updatedAt: Date.now() }),
+      row(C, "Ideen", "rose", { updatedAt: 1 }),
+    ]);
+    await render("hangar");
+    expect(headings()).toHaveLength(3);
+    await clickWith(rowButton("Einkaufen"), COMMAND);
+    await clickWith(rowButton("Ideen"), { shiftKey: true });
+    expect(selectedTitles()).toEqual(["Einkaufen", "Projekt", "Ideen"]);
+    await press(rowButton("Ideen"), "Escape");
+    await clickWith(rowButton("Ideen"), COMMAND);
+    await clickWith(rowButton("Einkaufen"), { shiftKey: true });
+    expect(selectedTitles()).toEqual(["Einkaufen", "Projekt", "Ideen"]);
+  });
+
+  it("moves a note to yesterday when the day changes while the window is open", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 10, 23, 59, 50));
+      api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { updatedAt: Date.now() })]);
+      await render("hangar");
+      expect(headings()).toEqual([t("list.today")]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(headings()).toEqual([t("list.yesterday")]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe.each(ALL_LOOKS)("notes area, note symbols in the look %s (ADR 0079)", (look) => {
+  const marks = () =>
+    Array.from(rowButton("Einkaufen").querySelectorAll(".note-symbol"), (mark) =>
+      mark.getAttribute("aria-label"),
+    );
+  const choice = (name: string) => {
+    const found = container.ownerDocument.querySelector<HTMLButtonElement>(
+      `.popup-menu [data-symbol="${name}"]`,
+    );
+    if (!found) throw new Error(`no symbol ${name}`);
+    return found;
+  };
+
+  it("chooses a symbol from the row's menu, by keyboard too, and takes it away", async () => {
+    api.setNoteSymbol.mockImplementation((_folder, _id, symbol) =>
+      Promise.resolve(typeof symbol === "string" ? symbol : null),
+    );
+    await render(look);
+    expect(marks()).toEqual([]);
+    await openRowMenu("Einkaufen");
+    await click(menuItem(t("symbol.menu")));
+    choice("briefcase").focus();
+    await press(choice("briefcase"), "ArrowDown");
+    expect(document.activeElement).toBe(choice("home"));
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { symbol: "star" })]);
+    await click(choice("star"));
+    expect(api.setNoteSymbol).toHaveBeenCalledWith(GENERAL, A, "star");
+    expect(marks()).toEqual([t("symbol.star")]);
+    expect(container.querySelector(".popup-menu")).toBeNull();
+
+    await openRowMenu("Einkaufen");
+    await click(menuItem(t("symbol.menu")));
+    expect(choice("star").getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(choice("star"));
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+    const none = container.ownerDocument.querySelector<HTMLElement>(".popup-menu .symbol-none");
+    if (!none) throw new Error("no entry for no symbol");
+    await click(none);
+    expect(api.setNoteSymbol).toHaveBeenLastCalledWith(GENERAL, A, null);
+    expect(marks()).toEqual([]);
+  });
+
+  it("shows no symbol it does not know", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { symbol: "rocket" })]);
+    await render(look);
+    expect(marks()).toEqual([]);
+  });
+});
+
+describe.each(ALL_LOOKS)("notes area, pictures in the look %s (ADR 0080)", (look) => {
+  const picture = `assets/${"ab".repeat(32)}.png`;
+  const images = () =>
+    Array.from(rowButton("Einkaufen").closest("li")?.querySelectorAll("img") ?? []);
+
+  // happy-dom's observer never reports: without one every row counts as in sight.
+  beforeEach(() => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the small picture of a note that has one", async () => {
+    api.readNoteThumbnail.mockResolvedValue({ mime: "image/png", data: "AAAA" });
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { picture, updatedAt: 10 + ALL_LOOKS.indexOf(look) }),
+      row(B, "Projekt", "sky"),
+    ]);
+    await render(look);
+    expect(api.readNoteThumbnail).toHaveBeenCalledTimes(1);
+    expect(api.readNoteThumbnail).toHaveBeenCalledWith(GENERAL, A, picture);
+    expect(images().map((image) => image.getAttribute("src"))).toEqual([
+      "data:image/png;base64,AAAA",
+    ]);
+    expect(images()[0]?.closest("[aria-hidden]")).not.toBeNull();
+  });
+
+  it("leaves the place empty for an image that cannot be read", async () => {
+    api.readNoteThumbnail.mockResolvedValue(null);
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { picture, updatedAt: 20 + ALL_LOOKS.indexOf(look) }),
+    ]);
+    await render(look);
+    expect(images()).toEqual([]);
+  });
+});
+
+describe("notes area: ask your notes", () => {
+  function askField(): HTMLTextAreaElement {
+    const field = container.querySelector<HTMLTextAreaElement>(".ask-page .chat-input");
+    if (!field) throw new Error("no question field");
+    return field;
+  }
+
+  /** A question answered from note A, its passage being the note's third line. */
+  async function answered() {
+    const { askAnswer, askPreview, askSource } = await import("./askTesting");
+    const { chatBackend } = await import("./chatApi");
+    vi.mocked(chatBackend.models).mockResolvedValue({
+      status: "ok",
+      models: [
+        {
+          id: "here",
+          name: "m",
+          source: "Ollama",
+          provider: "p",
+          place: "local",
+          network: false,
+          target: "t",
+          recommended: true,
+          efforts: [],
+        },
+      ],
+      complete: true,
+      chosen: "here",
+      consents: [],
+      providers: [],
+      efforts: {},
+    });
+    const source = askSource(1, A, { passages: [{ line: 1, text: "Butter" }] });
+    asking.prepare.mockResolvedValue({
+      status: "ready",
+      ...askPreview(1, false),
+      sources: [source],
+    });
+    asking.start.mockResolvedValue({ status: "started" });
+    asking.next.mockResolvedValue(askAnswer("Friday [1]"));
+    api.readNote.mockResolvedValue(opened(A, "Einkaufen", { text: "Milch\n\nButter" }));
+    await render("hangar");
+    await click(navItem(t("ask.title")));
+    await act(async () => {
+      Reflect.set(HTMLTextAreaElement.prototype, "value", "When is it due?", askField());
+      askField().dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press(askField(), "Enter");
+    await settle();
+  }
+
+  const askButtons = () => [...container.querySelectorAll<HTMLButtonElement>(".ask-turn button")];
+  const saveButton = () => askButtons().find((each) => each.textContent === t("ask.saveNote"));
+  async function save() {
+    const button = saveButton();
+    if (!button) throw new Error("no button to save the answer");
+    await click(button);
+  }
+
+  it("opens a source at the line its passage stands on now", async () => {
+    await answered();
+    const cite = container.querySelector<HTMLElement>(".ask-cite");
+    if (!cite) throw new Error("no citation");
+    await click(cite);
+    expect(api.readNote).toHaveBeenCalledWith({ path: null }, A);
+    expect(container.querySelector(".ask-page")).toBeNull();
+    expect(editor.revealed).toBe(2);
+    await click(navItem(t("ask.title")));
+    expect(container.querySelector(".ask-reply")?.textContent).toContain("Friday");
+  });
+
+  it("saves an answer as a note named after the question", async () => {
+    await answered();
+    api.createNote.mockResolvedValue(opened(C, "Antwort", { text: "" }));
+    api.writeNote.mockResolvedValue("v2");
+    api.renameNote.mockResolvedValue({ title: "When is it due?", updated: 0, skipped: 0 });
+    await save();
+    expect(api.createNote).toHaveBeenCalledWith({ path: null }, "When is it due?");
+    expect(api.writeNote).toHaveBeenCalledWith(
+      { path: null },
+      C,
+      expect.stringContaining("Friday [1]"),
+    );
+    expect(api.renameNote).toHaveBeenCalledWith({ path: null }, C, "When is it due?", true);
+  });
+
+  it("leaves no empty note when the text cannot be written", async () => {
+    await answered();
+    api.createNote.mockResolvedValue(opened(C, "Antwort", { text: "" }));
+    api.writeNote.mockRejectedValue("io");
+    api.deleteEmptyNote.mockResolvedValue(true);
+    await save();
+    expect(api.deleteEmptyNote).toHaveBeenCalledWith({ path: null }, C);
+    expect(container.querySelector(".ask-reply")).not.toBeNull();
+  });
+
+  it("keeps the answer when no note can be made", async () => {
+    await answered();
+    api.createNote.mockRejectedValue("io");
+    await save();
+    expect(api.writeNote).not.toHaveBeenCalled();
+    expect(container.querySelector(".ask-reply")).not.toBeNull();
+  });
+
+  it("empties the page when a note of it is locked", async () => {
+    await answered();
+    api.readNote.mockRejectedValue("not-found");
+    api.listTrash.mockResolvedValue([]);
+    await click(navItem(t("notes.settings")));
+    await click(navItem(t("ask.title")));
+    await settle();
+    expect(container.querySelector(".ask-turn")).toBeNull();
+    expect(container.textContent).toContain(t("ask.emptied"));
+  });
+
+  it("looks right after a note was locked, before the page is shown again", async () => {
+    const { LockedArea } = await import("./lockedArea");
+    const connect = vi.spyOn(LockedArea.prototype, "connect");
+    await answered();
+    const plain = connect.mock.lastCall?.[0];
+    api.readNote.mockRejectedValue("not-found");
+    api.listTrash.mockResolvedValue([]);
+    await act(async () => {
+      plain?.onPlainChanged();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.textContent).toContain(t("ask.emptied"));
+    connect.mockRestore();
+  });
+
+  it("empties the shown page at once when a note of it is locked elsewhere", async () => {
+    await answered();
+    api.readNote.mockRejectedValue("not-found");
+    api.listTrash.mockResolvedValue([]);
+    await act(async () => {
+      api.handlers.get("notes-changed")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.querySelector(".ask-turn")).toBeNull();
+    expect(container.textContent).toContain(t("ask.emptied"));
+  });
+
+  it("offers no note while nothing can be written", async () => {
+    api.getStatus.mockResolvedValue(readOnly);
+    await answered();
+    expect(saveButton()).toBeUndefined();
+  });
+});
+
+describe("notes area: focus mode, outline and folding (ADR 0063)", () => {
+  const LONG = [
+    "# Einkaufen",
+    "## Obst",
+    ...Array.from({ length: 20 }, (_, at) => `Zeile ${String(at)}`),
+    "## Brot",
+    ...Array.from({ length: 20 }, (_, at) => `Mehr ${String(at)}`),
+  ].join("\n");
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import("./editor")>("./editor");
+    editor.real = actual.createNoteEditor;
+  });
+  afterEach(() => {
+    editor.real = null;
+    lockedNotes.backend = null;
+  });
+
+  const shell = () => container.querySelector(".notes-shell");
+  const focused = () => shell()?.hasAttribute("data-focus") === true;
+  const leaveButton = () => container.querySelector<HTMLButtonElement>(".focus-leave");
+  const outline = () => container.querySelector(".note-outline");
+  const items = () =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>(".note-outline button"));
+  const content = () => {
+    const found = container.querySelector<HTMLElement>(".note-editor .cm-content");
+    if (!found) throw new Error("no editor");
+    return found;
+  };
+  async function openLong(variant: Variant = "hangar") {
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: LONG }));
+    await render(variant);
+    await click(rowButton("Einkaufen"));
+    await frames();
+  }
+  async function command(query: string) {
+    await pressWindow("k", { code: "KeyK", ctrlKey: true });
+    const field = container.querySelector<HTMLInputElement>(".command-field input");
+    if (!field) throw new Error("the command search is closed");
+    await act(async () => {
+      Reflect.set(HTMLInputElement.prototype, "value", query, field);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press(field, "Enter");
+    await frames();
+  }
+
+  it.each<Variant>(["hangar", "hangarNarrow", "paper"])(
+    "shows the note alone with F11 and everything again with F11, Escape or the button in %s",
+    async (variant) => {
+      await openLong(variant);
+      expect(focused()).toBe(false);
+      expect(leaveButton()).toBeNull();
+      await pressWindow("F11");
+      expect(focused()).toBe(true);
+      expect(container.querySelector(".notes-shell > [role=status]")?.textContent).toBe(
+        t("focus.on"),
+      );
+      await pressWindow("F11");
+      expect(focused()).toBe(false);
+
+      await pressWindow("F11");
+      await press(content(), "Escape");
+      expect(focused()).toBe(false);
+      // The note is still open, in the paper look too.
+      expect(content().textContent).toContain("Obst");
+
+      await pressWindow("F11");
+      const button = leaveButton();
+      expect(button?.getAttribute("aria-label")).toBe(t("focus.leave"));
+      if (button) await click(button);
+      expect(focused()).toBe(false);
+      expect(document.activeElement).toBe(content());
+    },
+  );
+
+  it("has nothing to show alone without an open note", async () => {
+    await render("hangar");
+    await pressWindow("F11");
+    expect(focused()).toBe(false);
+    await openAppMenu(t("menu.view"));
+    expect(appMenuItem(t("focus.mode")).disabled).toBe(true);
+  });
+
+  it("leaves Escape to the search in the note first", async () => {
+    await openLong();
+    await pressWindow("F11");
+    await press(content(), "f", { code: "KeyF", ctrlKey: true });
+    const field = container.querySelector<HTMLInputElement>(".cm-find input");
+    if (!field) throw new Error("no search");
+    await press(field, "Escape");
+    expect(container.querySelector(".cm-find")).toBeNull();
+    expect(focused()).toBe(true);
+    await press(content(), "Escape");
+    expect(focused()).toBe(false);
+  });
+
+  it("leaves an Escape that ends a composition alone, and takes the next one", async () => {
+    await openLong();
+    await pressWindow("F11");
+    await press(content(), "Escape", { isComposing: true });
+    expect(focused()).toBe(true);
+    await act(async () => {
+      content().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await press(content(), "Escape", ENDED_BEFORE);
+    expect(focused()).toBe(true);
+    await press(content(), "Escape");
+    expect(focused()).toBe(false);
+  });
+
+  it("leaves the paper sheet open for an Escape that ends a composition", async () => {
+    await openLong("paper");
+    await press(content(), "Escape", { isComposing: true });
+    await press(content(), "Escape", ENDED_BEFORE);
+    await settle();
+    expect(container.querySelector(".note-editor .cm-content")).not.toBeNull();
+    await press(content(), "Escape");
+    await settle();
+    expect(container.querySelector(".paper-sheet")).toBeNull();
+  });
+
+  it.each<Variant>(["hangar", "hangarNarrow", "paper"])(
+    "ends when a level is chosen, however, in %s",
+    async (variant) => {
+      const reopen = async () => {
+        if (container.querySelector(".note-editor .cm-content") === null) {
+          await click(rowButton("Einkaufen"));
+          await frames();
+        }
+        await pressWindow("F11");
+        expect(focused()).toBe(true);
+      };
+      await openLong(variant);
+      await reopen();
+      await command(t("palette.goTo", { name: t("level.private") }));
+      expect(focused()).toBe(false);
+      await reopen();
+      await pressWindow("1", { code: "Digit1", ctrlKey: true });
+      await frames();
+      expect(focused()).toBe(false);
+    },
+  );
+
+  it("does nothing behind an open dialog", async () => {
+    await openLong();
+    await pressWindow("k", { code: "KeyK", ctrlKey: true });
+    await pressWindow("F11");
+    expect(focused()).toBe(false);
+  });
+
+  it("starts from the command search and the menu, and ends when the list is asked for", async () => {
+    await openLong();
+    await command("fokus");
+    expect(focused()).toBe(true);
+    await pressWindow("F11");
+    await openAppMenu(t("menu.view"));
+    const item = appMenuItem(t("focus.mode"));
+    expect(item.querySelector(".menu-hint")?.textContent).toBe("F11");
+    await click(item);
+    expect(focused()).toBe(true);
+    // "Offene Aufgaben" is another page: the note is gone and with it the mode.
+    await command("offene aufgaben");
+    expect(focused()).toBe(false);
+  });
+
+  it.each<Variant>(["hangar", "hangarNarrow", "paper"])(
+    "says that the text is not saved, in the strip that stays in %s",
+    async (variant) => {
+      editor.real = null;
+      await render(variant);
+      await click(rowButton("Einkaufen"));
+      await pressWindow("F11");
+      await type("Einkaufen\nneu");
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+      api.writeNote.mockRejectedValue("disk full");
+      // Leaving saves first: a cheap way to a failed save.
+      await command("offene aufgaben");
+      now.mockRestore();
+      const strip = leaveButton()?.parentElement;
+      expect(strip?.querySelector(":scope > .note-unsaved")?.textContent).toBe(t("notes.unsaved"));
+      expect(container.querySelector(".notes-stuck")).not.toBeNull();
+    },
+  );
+
+  it("lists the headings beside a long note and goes to them", async () => {
+    await openLong();
+    expect(outline()?.getAttribute("aria-label")).toBe(t("outline.title"));
+    expect(items().map((each) => each.textContent)).toEqual(["Einkaufen", "Obst", "Brot"]);
+    expect(items().map((each) => each.dataset["depth"])).toEqual(["0", "1", "1"]);
+    // One stop for Tab, the arrows go on.
+    expect(items().filter((each) => each.tabIndex === 0)).toHaveLength(1);
+    items()[0]?.focus();
+    const [first, , last] = items();
+    if (first) await press(first, "ArrowDown");
+    expect(document.activeElement).toBe(items()[1]);
+    if (last) await click(last);
+    expect(document.activeElement).toBe(content());
+  });
+
+  it("needs no outline for a short note", async () => {
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: "# A\n# B\n# C" }));
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    expect(outline()).toBeNull();
+  });
+
+  it("goes from the task board to the text at the chosen heading", async () => {
+    await openLong();
+    await openAppMenu(t("menu.view"));
+    await click(appMenuItem(t("board.title")));
+    await frames();
+    expect(container.querySelector(".task-board")).not.toBeNull();
+    const last = items().at(-1);
+    if (last) await click(last);
+    await frames();
+    expect(container.querySelector(".task-board")).toBeNull();
+    expect(document.activeElement).toBe(content());
+    const view = EditorView.findFromDOM(content());
+    const head = view?.state.doc.lineAt(view.state.selection.main.head);
+    expect(head?.text).toBe("## Brot");
+  });
+
+  it("saves what is typed on a card when another note is opened without leaving it", async () => {
+    api.readNote.mockResolvedValueOnce(opened(A, "Einkaufen", { text: "- [ ] Milch" }));
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    await openAppMenu(t("menu.view"));
+    await click(appMenuItem(t("board.title")));
+    await frames();
+    await click(container.querySelector<HTMLElement>(".board-card-main") ?? container);
+    const field = container.querySelector<HTMLInputElement>(".board-field");
+    if (!field) throw new Error("no field");
+    field.value = "Milch und Brot";
+    // A click sent by a script moves no focus, as a shortcut or a reminder does not.
+    await click(rowButton("Projekt"));
+    await frames();
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, A, "- [ ] Milch und Brot", `v-${A}`);
+  });
+
+  it("goes to a heading of the preview, which folds nothing", async () => {
+    await openLong();
+    const toggle = container.querySelector<HTMLElement>(
+      `button[aria-label="${t("notes.preview")}"]`,
+    );
+    if (!toggle) throw new Error("no preview button");
+    await click(toggle);
+    // Opening the preview takes the focus to it.
+    await frames();
+    const last = items()[2];
+    if (!last) throw new Error("no outline");
+    await click(last);
+    expect(document.activeElement?.textContent).toBe("Brot");
+    expect(document.activeElement?.tagName).toBe("H2");
+  });
+
+  it("finds folding and the headings in the command search", async () => {
+    editor.real = null;
+    await render("hangar");
+    await click(rowButton("Einkaufen"));
+    const store = editor.options?.sections?.store;
+    if (store === undefined) throw new Error("no outline store");
+    const own = { sectionLine: () => 0, revealHeading: vi.fn(), foldSections: vi.fn(() => true) };
+    await act(async () => {
+      store.attach(own);
+      store.set({ entries: [{ line: 7, depth: 0, text: "Brot" }], lines: 9 });
+      await Promise.resolve();
+    });
+    await command("alle abschnitte einklappen");
+    expect(own.foldSections).toHaveBeenLastCalledWith("foldAll");
+    await command("alle abschnitte aufklappen");
+    expect(own.foldSections).toHaveBeenLastCalledWith("openAll");
+    await command("gehe zu brot");
+    expect(own.revealHeading).toHaveBeenCalledExactlyOnceWith(7);
+  });
+
+  it("holds for a locked note too", async () => {
+    lockedNotes.backend = fakeBackend();
+    await render("hangar");
+    await click(navItem(t("locked.title")));
+    await settle();
+    const first = container.querySelector<HTMLElement>(".locked-list .note-row");
+    if (!first) throw new Error("no locked note");
+    await pressWindow("F11");
+    expect(focused()).toBe(false);
+    await click(first);
+    await settle();
+    await pressWindow("F11");
+    expect(focused()).toBe(true);
+    expect(leaveButton()).not.toBeNull();
+    await press(content(), "f", { code: "KeyF", ctrlKey: true });
+    const field = container.querySelector<HTMLInputElement>(".cm-find input");
+    if (!field) throw new Error("no search");
+    await press(field, "Escape");
+    expect(container.querySelector(".cm-find")).toBeNull();
+    expect(focused()).toBe(true);
+    await press(content(), "Escape");
+    expect(focused()).toBe(false);
+    expect(container.querySelector(".locked-note")).not.toBeNull();
+    // The level's key leads to the notes, and the locked note is closed with the mode.
+    await pressWindow("F11");
+    expect(focused()).toBe(true);
+    await pressWindow("1", { code: "Digit1", ctrlKey: true });
+    await settle();
+    expect(focused()).toBe(false);
+    expect(container.querySelector(".locked-note")).toBeNull();
+  });
+});
+
+describe("notes area: no text lost on the way out", () => {
+  const C = "7a1c2e3f-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+
+  function paneName() {
+    return container.querySelector(".note-pane")?.getAttribute("aria-label");
+  }
+
+  async function newNote(text: string) {
+    api.createNote.mockRejectedValue("disk full");
+    await render();
+    await click(button(t("notes.new")));
+    await type(text);
+  }
+
+  function creates() {
+    api.createNote.mockResolvedValue(opened(C, "Notiz 1", { autoTitled: true, text: "" }));
+  }
+
+  it("keeps the note on a second click that came before the warning could be seen", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await type("Einkaufen\nneu");
+    api.writeNote.mockRejectedValue("disk full");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await click(rowButton("Projekt"));
+    now.mockReturnValue(1_000_300);
+    await click(rowButton("Projekt"));
+    expect(paneName()).toBe("Einkaufen");
+    expect(api.readNote).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_001_000);
+    await click(rowButton("Projekt"));
+    expect(paneName()).toBe("Projekt");
+    now.mockRestore();
+  });
+
+  it("keeps the note on a second click while the first save is still on its way", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    await type("Einkaufen\nneu");
+    let refuse: (reason: string) => void = () => undefined;
+    api.writeNote.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    api.writeNote.mockRejectedValue("disk full");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await click(rowButton("Projekt"));
+    now.mockReturnValue(1_000_200);
+    await click(rowButton("Projekt"));
+    now.mockReturnValue(1_002_000);
+    await act(async () => {
+      refuse("disk full");
+      await Promise.resolve();
+    });
+    await settle();
+    expect(paneName()).toBe("Einkaufen");
+    expect(api.readNote).toHaveBeenCalledTimes(1);
+    now.mockRestore();
+  });
+
+  it("warns instead of dropping a new note that cannot be created", async () => {
+    await newNote("Nur hier");
+    await click(rowButton("Einkaufen"));
+    expect(api.readNote).not.toHaveBeenCalled();
+    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
+    await flushHub();
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(false);
+  });
+
+  it("creates the new note after all on leaving", async () => {
+    await newNote("Nur hier");
+    creates();
+    await click(rowButton("Einkaufen"));
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, C, "Nur hier", `v-${C}`);
+    expect(paneName()).toBe("Einkaufen");
+    expect(container.querySelector(".notes-stuck")).toBeNull();
+  });
+
+  it("creates the new note after all before quitting", async () => {
+    await newNote("Nur hier");
+    creates();
+    await flushHub();
+    expect(api.writeNote).toHaveBeenCalledWith(GENERAL, C, "Nur hier", `v-${C}`);
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(true);
+  });
+
+  it("leaves a new note that cannot be created on a second try, and forgets it", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await newNote("Nur hier");
+    await click(rowButton("Einkaufen"));
+    now.mockReturnValue(1_005_000);
+    await click(rowButton("Einkaufen"));
+    expect(paneName()).toBe("Einkaufen");
+    creates();
+    api.createNote.mockClear();
+    await flushHub();
+    expect(api.createNote).not.toHaveBeenCalled();
+    expect(api.noteFlushed).toHaveBeenLastCalledWith(true);
+    now.mockRestore();
+  });
+
+  it("lets an empty new note and an untouched template go quietly", async () => {
+    await newNote("   ");
+    await click(rowButton("Einkaufen"));
+    expect(paneName()).toBe("Einkaufen");
+    await click(button(t("templates.newFrom")));
+    await click(menuItem(t("templates.checklist")));
+    await click(rowButton("Projekt"));
+    expect(paneName()).toBe("Projekt");
+    expect(container.querySelector(".notes-stuck")).toBeNull();
+    expect(api.createNote).not.toHaveBeenCalled();
+  });
+
+  it("keeps what is typed while the open note is renamed and read again", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    let answer: (note: OpenedNote) => void = () => undefined;
+    api.readNote.mockImplementationOnce(
+      () =>
+        new Promise<OpenedNote>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await click(rowButton("Einkaufen"));
+    await press(document.body, "F2");
+    const field = container.querySelector<HTMLInputElement>(".note-rename");
+    if (!field) throw new Error("rename field missing");
+    field.value = "Liste";
+    await press(field, "Enter");
+    await type("Einkaufen\nneu");
+    await act(async () => {
+      answer(opened(A, "Einkaufen", { text: "Gelesen" }));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(editor.text).not.toBe("Gelesen");
+    await flushHub();
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, A, "Einkaufen\nneu", `v-${A}`);
+  });
+
+  it("never writes into the renamed note what is typed in the next one", async () => {
+    await render();
+    await click(rowButton("Einkaufen"));
+    let renamed: (value: null) => void = () => undefined;
+    api.renameNote.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          renamed = resolve;
+        }),
+    );
+    await press(document.body, "F2");
+    const field = container.querySelector<HTMLInputElement>(".note-rename");
+    if (!field) throw new Error("rename field missing");
+    field.value = "Liste";
+    await press(field, "Enter");
+    await click(rowButton("Projekt"));
+    await act(async () => {
+      renamed(null);
+      await Promise.resolve();
+    });
+    await settle();
+    await type("Projekt\nneu");
+    await flushHub();
+    expect(api.writeNote).toHaveBeenLastCalledWith(GENERAL, B, "Projekt\nneu", `v-${B}`);
+  });
+});
+
+describe.each(ALL_LOOKS)("notes area, show again later in the look %s (ADR 0074)", (look) => {
+  it("puts a note away from the row's menu and takes it back with Undo", async () => {
+    api.setNoteSnooze.mockResolvedValue(null);
+    await render(look);
+    await openRowMenu("Projekt");
+    await click(menuItem(t("snooze.menu")));
+    const tomorrow = container.querySelector<HTMLButtonElement>(".snooze-choice");
+    if (!tomorrow) throw new Error("no choice");
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint"),
+      row(B, "Projekt", "sky", { snooze: { until: "9999-12-31" } }),
+    ]);
+    await click(tomorrow);
+    expect(JSON.stringify(api.setNoteSnooze.mock.calls.at(-1))).toMatch(
+      /"until":"\d{4}-\d{2}-\d{2}"/,
+    );
+    expect(titles()).toEqual(["Einkaufen"]);
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint"), row(B, "Projekt", "sky")]);
+    await click(button(t("notes.undo")));
+    expect(api.setNoteSnooze).toHaveBeenLastCalledWith(GENERAL, B, null);
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+  });
+
+  it("keeps the note and says so when it cannot be put away", async () => {
+    api.setNoteSnooze.mockRejectedValue("read-only");
+    await render(look);
+    await openRowMenu("Projekt");
+    await click(menuItem(t("snooze.menu")));
+    const tomorrow = container.querySelector<HTMLButtonElement>(".snooze-choice");
+    if (!tomorrow) throw new Error("no choice");
+    await click(tomorrow);
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    expect(() => button(t("notes.undo"))).toThrow();
+  });
+});
+
+describe.each(ALL_LOOKS)("notes area, a note put away elsewhere in the look %s", (look) => {
+  const back = { until: "2000-01-01" };
+  const rows = () => [
+    row(A, "Einkaufen", "mint"),
+    row(B, "Projekt", "sky", { snooze: back }),
+    row(C, "Ideen", "rose", { snooze: back }),
+  ];
+
+  beforeEach(() => {
+    api.setNoteSnooze.mockResolvedValue(null);
+    api.seeNoteSnooze.mockResolvedValue(null);
+    api.listNotes.mockResolvedValue(rows());
+  });
+
+  it("gets its day back with Undo after the archive (ADR 0074)", async () => {
+    await render(look);
+    await openRowMenu("Projekt");
+    await click(menuItem(t("archive.move")));
+    await click(button(t("notes.undo")));
+    expect(api.setNoteArchived).toHaveBeenLastCalledWith(GENERAL, B, false);
+    expect(api.setNoteSnooze).toHaveBeenCalledWith(GENERAL, B, back);
+  });
+
+  it("gets its day back with Undo after several were archived", async () => {
+    await render(look);
+    await chooseRows("Projekt", "Ideen");
+    await click(barButton(t("archive.move")));
+    await click(button(t("notes.undo")));
+    expect(api.setNoteSnooze).toHaveBeenCalledWith(GENERAL, B, back);
+    expect(api.setNoteSnooze).toHaveBeenCalledWith(GENERAL, C, back);
+  });
+
+  it("gets the other days back when one cannot be set again", async () => {
+    await render(look);
+    await chooseRows("Projekt", "Ideen");
+    await click(barButton(t("archive.move")));
+    api.setNoteSnooze.mockRejectedValueOnce("read-only");
+    await click(button(t("notes.undo")));
+    expect(api.setNoteSnooze).toHaveBeenCalledTimes(2);
+  });
+
+  it("is known when the note is opened from outside the list", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Fern", { snooze: { until: "9999-12-31" } })),
+    );
+    api.takeHubRequests.mockResolvedValueOnce([{ kind: "openNote", folder: null, id: C }]);
+    await render(look);
+    await click(button(t("notes.more")));
+    expect(menuItem(t("snooze.change"))).toBeDefined();
+  });
+
+  it("is marked as seen when a returned one is opened from outside the list", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Fern", { snooze: back })),
+    );
+    api.takeHubRequests.mockResolvedValueOnce([{ kind: "openNote", folder: null, id: C }]);
+    await render(look);
+    expect(api.seeNoteSnooze).toHaveBeenCalledWith(GENERAL, C);
   });
 });

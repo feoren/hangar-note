@@ -25,6 +25,7 @@ import {
   sharedUnlock,
 } from "./sharedApi";
 import { codeGroups, sharedErrorKey, unlockHint, type SharedStatus } from "./sharedNotes";
+import { endsComposition } from "./shortcuts";
 
 export type CodeDialogMode = "setup" | "unlock" | "accept";
 
@@ -84,6 +85,10 @@ export function SharedCodeDialog(props: Props) {
       }}
       onKeyDown={(event) => {
         // Escape closes this dialog only, not the page behind it.
+        if (endsComposition(event.nativeEvent)) {
+          if (event.key === "Escape") event.preventDefault();
+          return;
+        }
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();

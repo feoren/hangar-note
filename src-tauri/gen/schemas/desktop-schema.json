@@ -183,6 +183,12 @@
           "markdownDescription": "Enables the activate_tab command without any pre-configured scope."
         },
         {
+          "description": "Enables the add_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-note-file",
+          "markdownDescription": "Enables the add_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the add_note_image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-add-note-image",
@@ -195,6 +201,12 @@
           "markdownDescription": "Enables the add_own_color command without any pre-configured scope."
         },
         {
+          "description": "Enables the add_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-add-sticky-file",
+          "markdownDescription": "Enables the add_sticky_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the add_sticky_image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-add-sticky-image",
@@ -205,6 +217,30 @@
           "type": "string",
           "const": "allow-arrange-stickies",
           "markdownDescription": "Enables the arrange_stickies command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ask_exclude command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ask-exclude",
+          "markdownDescription": "Enables the ask_exclude command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ask_prepare command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ask-prepare",
+          "markdownDescription": "Enables the ask_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ask_reset command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ask-reset",
+          "markdownDescription": "Enables the ask_reset command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ask_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ask-start",
+          "markdownDescription": "Enables the ask_start command without any pre-configured scope."
         },
         {
           "description": "Enables the attach_tab command without any pre-configured scope.",
@@ -267,6 +303,24 @@
           "markdownDescription": "Enables the check_update command without any pre-configured scope."
         },
         {
+          "description": "Enables the cleanup_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cleanup-cancel",
+          "markdownDescription": "Enables the cleanup_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cleanup_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cleanup-delete",
+          "markdownDescription": "Enables the cleanup_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cleanup_scan command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cleanup-scan",
+          "markdownDescription": "Enables the cleanup_scan command without any pre-configured scope."
+        },
+        {
           "description": "Enables the close_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-close-note",
@@ -327,6 +381,18 @@
           "markdownDescription": "Enables the create_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the create_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-saved-search",
+          "markdownDescription": "Enables the create_saved_search command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the create_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-create-snippet",
+          "markdownDescription": "Enables the create_snippet command without any pre-configured scope."
+        },
+        {
           "description": "Enables the create_today_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-create-today-note",
@@ -349,6 +415,18 @@
           "type": "string",
           "const": "allow-delete-note",
           "markdownDescription": "Enables the delete_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-saved-search",
+          "markdownDescription": "Enables the delete_saved_search command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-snippet",
+          "markdownDescription": "Enables the delete_snippet command without any pre-configured scope."
         },
         {
           "description": "Enables the delete_template command without any pre-configured scope.",
@@ -513,6 +591,12 @@
           "markdownDescription": "Enables the hub_memory command without any pre-configured scope."
         },
         {
+          "description": "Enables the ignore_link_title command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ignore-link-title",
+          "markdownDescription": "Enables the ignore_link_title command without any pre-configured scope."
+        },
+        {
           "description": "Enables the image_text_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-image-text-status",
@@ -571,6 +655,18 @@
           "type": "string",
           "const": "allow-list-notes",
           "markdownDescription": "Enables the list_notes command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_saved_searches command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-saved-searches",
+          "markdownDescription": "Enables the list_saved_searches command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the list_snippets command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-list-snippets",
+          "markdownDescription": "Enables the list_snippets command without any pre-configured scope."
         },
         {
           "description": "Enables the list_templates command without any pre-configured scope.",
@@ -921,6 +1017,12 @@
           "markdownDescription": "Enables the locked_versions command without any pre-configured scope."
         },
         {
+          "description": "Enables the merge_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-merge-notes",
+          "markdownDescription": "Enables the merge_notes command without any pre-configured scope."
+        },
+        {
           "description": "Enables the move_category command without any pre-configured scope.",
           "type": "string",
           "const": "allow-move-category",
@@ -993,6 +1095,12 @@
           "markdownDescription": "Enables the open_hub command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-note-file",
+          "markdownDescription": "Enables the open_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_programs command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-programs",
@@ -1005,10 +1113,28 @@
           "markdownDescription": "Enables the open_search_hit command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-sticky-file",
+          "markdownDescription": "Enables the open_sticky_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_tasks command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-tasks",
           "markdownDescription": "Enables the open_tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pick_note_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-note-files",
+          "markdownDescription": "Enables the pick_note_files command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pick_sticky_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-sticky-files",
+          "markdownDescription": "Enables the pick_sticky_files command without any pre-configured scope."
         },
         {
           "description": "Enables the print_sticky command without any pre-configured scope.",
@@ -1035,6 +1161,12 @@
           "markdownDescription": "Enables the read_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the read_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-note-file",
+          "markdownDescription": "Enables the read_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the read_note_image command without any pre-configured scope.",
           "type": "string",
           "const": "allow-read-note-image",
@@ -1045,6 +1177,18 @@
           "type": "string",
           "const": "allow-read-note-image-text",
           "markdownDescription": "Enables the read_note_image_text command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_note_thumbnail command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-note-thumbnail",
+          "markdownDescription": "Enables the read_note_thumbnail command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-sticky-file",
+          "markdownDescription": "Enables the read_sticky_file command without any pre-configured scope."
         },
         {
           "description": "Enables the read_sticky_image command without any pre-configured scope.",
@@ -1089,10 +1233,22 @@
           "markdownDescription": "Enables the rename_note command without any pre-configured scope."
         },
         {
+          "description": "Enables the rename_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-rename-saved-search",
+          "markdownDescription": "Enables the rename_saved_search command without any pre-configured scope."
+        },
+        {
           "description": "Enables the rename_template command without any pre-configured scope.",
           "type": "string",
           "const": "allow-rename-template",
           "markdownDescription": "Enables the rename_template command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the reset_ignored_links command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-reset-ignored-links",
+          "markdownDescription": "Enables the reset_ignored_links command without any pre-configured scope."
         },
         {
           "description": "Enables the restore_category command without any pre-configured scope.",
@@ -1111,6 +1267,18 @@
           "type": "string",
           "const": "allow-restore-note",
           "markdownDescription": "Enables the restore_note command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-saved-search",
+          "markdownDescription": "Enables the restore_saved_search command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the restore_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-snippet",
+          "markdownDescription": "Enables the restore_snippet command without any pre-configured scope."
         },
         {
           "description": "Enables the restore_template command without any pre-configured scope.",
@@ -1159,6 +1327,12 @@
           "type": "string",
           "const": "allow-search-settings",
           "markdownDescription": "Enables the search_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the see_note_snooze command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-see-note-snooze",
+          "markdownDescription": "Enables the see_note_snooze command without any pre-configured scope."
         },
         {
           "description": "Enables the send_note_to_hangar command without any pre-configured scope.",
@@ -1215,6 +1389,12 @@
           "markdownDescription": "Enables the set_hub_on_top command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_inbox_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-inbox-shortcut",
+          "markdownDescription": "Enables the set_inbox_shortcut command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_keep_versions command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-keep-versions",
@@ -1225,6 +1405,12 @@
           "type": "string",
           "const": "allow-set-last-project",
           "markdownDescription": "Enables the set_last_project command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_list_sort command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-list-sort",
+          "markdownDescription": "Enables the set_list_sort command without any pre-configured scope."
         },
         {
           "description": "Enables the set_list_width command without any pre-configured scope.",
@@ -1263,6 +1449,12 @@
           "markdownDescription": "Enables the set_note_color command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_note_inbox command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-inbox",
+          "markdownDescription": "Enables the set_note_inbox command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_note_on_top command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-note-on-top",
@@ -1299,6 +1491,18 @@
           "markdownDescription": "Enables the set_note_see_through command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_note_snooze command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-snooze",
+          "markdownDescription": "Enables the set_note_snooze command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_note_symbol command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-note-symbol",
+          "markdownDescription": "Enables the set_note_symbol command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_note_text_size command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-note-text-size",
@@ -1309,6 +1513,12 @@
           "type": "string",
           "const": "allow-set-quick-search-shortcut",
           "markdownDescription": "Enables the set_quick_search_shortcut command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_screen_clip_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-screen-clip-shortcut",
+          "markdownDescription": "Enables the set_screen_clip_shortcut command without any pre-configured scope."
         },
         {
           "description": "Enables the set_settings command without any pre-configured scope.",
@@ -1563,6 +1773,12 @@
           "markdownDescription": "Enables the show_versions command without any pre-configured scope."
         },
         {
+          "description": "Enables the split_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-split-note",
+          "markdownDescription": "Enables the split_note command without any pre-configured scope."
+        },
+        {
           "description": "Enables the switch_desk_set command without any pre-configured scope.",
           "type": "string",
           "const": "allow-switch-desk-set",
@@ -1575,6 +1791,12 @@
           "markdownDescription": "Enables the take_hub_requests command without any pre-configured scope."
         },
         {
+          "description": "Enables the take_screen_clip command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-take-screen-clip",
+          "markdownDescription": "Enables the take_screen_clip command without any pre-configured scope."
+        },
+        {
           "description": "Enables the third_party_notices command without any pre-configured scope.",
           "type": "string",
           "const": "allow-third-party-notices",
@@ -1585,6 +1807,12 @@
           "type": "string",
           "const": "allow-to-desktop",
           "markdownDescription": "Enables the to_desktop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the undo_restructure command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-undo-restructure",
+          "markdownDescription": "Enables the undo_restructure command without any pre-configured scope."
         },
         {
           "description": "Enables the update_category command without any pre-configured scope.",
@@ -1603,6 +1831,12 @@
           "type": "string",
           "const": "allow-update-own-color",
           "markdownDescription": "Enables the update_own_color command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the update_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-update-snippet",
+          "markdownDescription": "Enables the update_snippet command without any pre-configured scope."
         },
         {
           "description": "Enables the update_status command without any pre-configured scope.",
@@ -1641,6 +1875,12 @@
           "markdownDescription": "Denies the activate_tab command without any pre-configured scope."
         },
         {
+          "description": "Denies the add_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-note-file",
+          "markdownDescription": "Denies the add_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the add_note_image command without any pre-configured scope.",
           "type": "string",
           "const": "deny-add-note-image",
@@ -1653,6 +1893,12 @@
           "markdownDescription": "Denies the add_own_color command without any pre-configured scope."
         },
         {
+          "description": "Denies the add_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-add-sticky-file",
+          "markdownDescription": "Denies the add_sticky_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the add_sticky_image command without any pre-configured scope.",
           "type": "string",
           "const": "deny-add-sticky-image",
@@ -1663,6 +1909,30 @@
           "type": "string",
           "const": "deny-arrange-stickies",
           "markdownDescription": "Denies the arrange_stickies command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ask_exclude command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ask-exclude",
+          "markdownDescription": "Denies the ask_exclude command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ask_prepare command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ask-prepare",
+          "markdownDescription": "Denies the ask_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ask_reset command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ask-reset",
+          "markdownDescription": "Denies the ask_reset command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ask_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ask-start",
+          "markdownDescription": "Denies the ask_start command without any pre-configured scope."
         },
         {
           "description": "Denies the attach_tab command without any pre-configured scope.",
@@ -1725,6 +1995,24 @@
           "markdownDescription": "Denies the check_update command without any pre-configured scope."
         },
         {
+          "description": "Denies the cleanup_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cleanup-cancel",
+          "markdownDescription": "Denies the cleanup_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cleanup_delete command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cleanup-delete",
+          "markdownDescription": "Denies the cleanup_delete command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cleanup_scan command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cleanup-scan",
+          "markdownDescription": "Denies the cleanup_scan command without any pre-configured scope."
+        },
+        {
           "description": "Denies the close_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-close-note",
@@ -1785,6 +2073,18 @@
           "markdownDescription": "Denies the create_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the create_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-saved-search",
+          "markdownDescription": "Denies the create_saved_search command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the create_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-create-snippet",
+          "markdownDescription": "Denies the create_snippet command without any pre-configured scope."
+        },
+        {
           "description": "Denies the create_today_note command without any pre-configured scope.",
           "type": "string",
           "const": "deny-create-today-note",
@@ -1807,6 +2107,18 @@
           "type": "string",
           "const": "deny-delete-note",
           "markdownDescription": "Denies the delete_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-saved-search",
+          "markdownDescription": "Denies the delete_saved_search command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-snippet",
+          "markdownDescription": "Denies the delete_snippet command without any pre-configured scope."
         },
         {
           "description": "Denies the delete_template command without any pre-configured scope.",
@@ -1971,6 +2283,12 @@
           "markdownDescription": "Denies the hub_memory command without any pre-configured scope."
         },
         {
+          "description": "Denies the ignore_link_title command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ignore-link-title",
+          "markdownDescription": "Denies the ignore_link_title command without any pre-configured scope."
+        },
+        {
           "description": "Denies the image_text_status command without any pre-configured scope.",
           "type": "string",
           "const": "deny-image-text-status",
@@ -2029,6 +2347,18 @@
           "type": "string",
           "const": "deny-list-notes",
           "markdownDescription": "Denies the list_notes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_saved_searches command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-saved-searches",
+          "markdownDescription": "Denies the list_saved_searches command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the list_snippets command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-list-snippets",
+          "markdownDescription": "Denies the list_snippets command without any pre-configured scope."
         },
         {
           "description": "Denies the list_templates command without any pre-configured scope.",
@@ -2379,6 +2709,12 @@
           "markdownDescription": "Denies the locked_versions command without any pre-configured scope."
         },
         {
+          "description": "Denies the merge_notes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-merge-notes",
+          "markdownDescription": "Denies the merge_notes command without any pre-configured scope."
+        },
+        {
           "description": "Denies the move_category command without any pre-configured scope.",
           "type": "string",
           "const": "deny-move-category",
@@ -2451,6 +2787,12 @@
           "markdownDescription": "Denies the open_hub command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-note-file",
+          "markdownDescription": "Denies the open_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_programs command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-programs",
@@ -2463,10 +2805,28 @@
           "markdownDescription": "Denies the open_search_hit command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-sticky-file",
+          "markdownDescription": "Denies the open_sticky_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the open_tasks command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-tasks",
           "markdownDescription": "Denies the open_tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick_note_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-note-files",
+          "markdownDescription": "Denies the pick_note_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick_sticky_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-sticky-files",
+          "markdownDescription": "Denies the pick_sticky_files command without any pre-configured scope."
         },
         {
           "description": "Denies the print_sticky command without any pre-configured scope.",
@@ -2493,6 +2853,12 @@
           "markdownDescription": "Denies the read_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the read_note_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-note-file",
+          "markdownDescription": "Denies the read_note_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the read_note_image command without any pre-configured scope.",
           "type": "string",
           "const": "deny-read-note-image",
@@ -2503,6 +2869,18 @@
           "type": "string",
           "const": "deny-read-note-image-text",
           "markdownDescription": "Denies the read_note_image_text command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_note_thumbnail command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-note-thumbnail",
+          "markdownDescription": "Denies the read_note_thumbnail command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_sticky_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-sticky-file",
+          "markdownDescription": "Denies the read_sticky_file command without any pre-configured scope."
         },
         {
           "description": "Denies the read_sticky_image command without any pre-configured scope.",
@@ -2547,10 +2925,22 @@
           "markdownDescription": "Denies the rename_note command without any pre-configured scope."
         },
         {
+          "description": "Denies the rename_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-rename-saved-search",
+          "markdownDescription": "Denies the rename_saved_search command without any pre-configured scope."
+        },
+        {
           "description": "Denies the rename_template command without any pre-configured scope.",
           "type": "string",
           "const": "deny-rename-template",
           "markdownDescription": "Denies the rename_template command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the reset_ignored_links command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-reset-ignored-links",
+          "markdownDescription": "Denies the reset_ignored_links command without any pre-configured scope."
         },
         {
           "description": "Denies the restore_category command without any pre-configured scope.",
@@ -2569,6 +2959,18 @@
           "type": "string",
           "const": "deny-restore-note",
           "markdownDescription": "Denies the restore_note command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_saved_search command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-saved-search",
+          "markdownDescription": "Denies the restore_saved_search command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-snippet",
+          "markdownDescription": "Denies the restore_snippet command without any pre-configured scope."
         },
         {
           "description": "Denies the restore_template command without any pre-configured scope.",
@@ -2617,6 +3019,12 @@
           "type": "string",
           "const": "deny-search-settings",
           "markdownDescription": "Denies the search_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the see_note_snooze command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-see-note-snooze",
+          "markdownDescription": "Denies the see_note_snooze command without any pre-configured scope."
         },
         {
           "description": "Denies the send_note_to_hangar command without any pre-configured scope.",
@@ -2673,6 +3081,12 @@
           "markdownDescription": "Denies the set_hub_on_top command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_inbox_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-inbox-shortcut",
+          "markdownDescription": "Denies the set_inbox_shortcut command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_keep_versions command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-keep-versions",
@@ -2683,6 +3097,12 @@
           "type": "string",
           "const": "deny-set-last-project",
           "markdownDescription": "Denies the set_last_project command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_list_sort command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-list-sort",
+          "markdownDescription": "Denies the set_list_sort command without any pre-configured scope."
         },
         {
           "description": "Denies the set_list_width command without any pre-configured scope.",
@@ -2721,6 +3141,12 @@
           "markdownDescription": "Denies the set_note_color command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_note_inbox command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-inbox",
+          "markdownDescription": "Denies the set_note_inbox command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_note_on_top command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-note-on-top",
@@ -2757,6 +3183,18 @@
           "markdownDescription": "Denies the set_note_see_through command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_note_snooze command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-snooze",
+          "markdownDescription": "Denies the set_note_snooze command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_note_symbol command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-note-symbol",
+          "markdownDescription": "Denies the set_note_symbol command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_note_text_size command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-note-text-size",
@@ -2767,6 +3205,12 @@
           "type": "string",
           "const": "deny-set-quick-search-shortcut",
           "markdownDescription": "Denies the set_quick_search_shortcut command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_screen_clip_shortcut command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-screen-clip-shortcut",
+          "markdownDescription": "Denies the set_screen_clip_shortcut command without any pre-configured scope."
         },
         {
           "description": "Denies the set_settings command without any pre-configured scope.",
@@ -3021,6 +3465,12 @@
           "markdownDescription": "Denies the show_versions command without any pre-configured scope."
         },
         {
+          "description": "Denies the split_note command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-split-note",
+          "markdownDescription": "Denies the split_note command without any pre-configured scope."
+        },
+        {
           "description": "Denies the switch_desk_set command without any pre-configured scope.",
           "type": "string",
           "const": "deny-switch-desk-set",
@@ -3033,6 +3483,12 @@
           "markdownDescription": "Denies the take_hub_requests command without any pre-configured scope."
         },
         {
+          "description": "Denies the take_screen_clip command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-take-screen-clip",
+          "markdownDescription": "Denies the take_screen_clip command without any pre-configured scope."
+        },
+        {
           "description": "Denies the third_party_notices command without any pre-configured scope.",
           "type": "string",
           "const": "deny-third-party-notices",
@@ -3043,6 +3499,12 @@
           "type": "string",
           "const": "deny-to-desktop",
           "markdownDescription": "Denies the to_desktop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the undo_restructure command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-undo-restructure",
+          "markdownDescription": "Denies the undo_restructure command without any pre-configured scope."
         },
         {
           "description": "Denies the update_category command without any pre-configured scope.",
@@ -3061,6 +3523,12 @@
           "type": "string",
           "const": "deny-update-own-color",
           "markdownDescription": "Denies the update_own_color command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the update_snippet command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-update-snippet",
+          "markdownDescription": "Denies the update_snippet command without any pre-configured scope."
         },
         {
           "description": "Denies the update_status command without any pre-configured scope.",

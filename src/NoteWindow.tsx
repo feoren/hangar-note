@@ -25,7 +25,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import {
   activateTab,
   moveTab,
+  addStickyFile,
   addStickyImage,
+  openStickyFile,
+  pickStickyFiles,
+  readStickyFile,
   closeNote,
   closeTab,
   closeTabs,
@@ -72,6 +76,7 @@ import {
   type OpenedNote,
   type TabRow,
 } from "./api";
+import { APPEND_TRIES, mergeAppend } from "./appendMerge";
 import {
   colorName,
   MAX_OWN_COLORS,
@@ -86,11 +91,12 @@ import {
 import { copyText } from "./clipboard";
 import { ColorPicker } from "./ColorPicker";
 import { CursorFooter } from "./CursorFooter";
-import { dictation, useDictationTarget } from "./useDictation";
+import { dictation, useDictationTarget, useDictationView } from "./useDictation";
 import { useNoteSynced } from "./driveSync";
 import { DriveSign } from "./DriveSign";
 import { createCursorStore } from "./cursorStats";
 import { editorDue } from "./dueDates";
+import { dateHintWords } from "./editorDateHint";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
 import type { Format } from "./editorFormat";
@@ -120,10 +126,13 @@ import { nextAutoTitle } from "./notes";
 import { loadNoteFont } from "./noteTextStyle";
 import { checklistProgress, type ChecklistProgress } from "./noteText";
 import { hasTrouble, isRollGesture, noticeKey, useRollUp } from "./rollUp";
-import { createSaver, type SaveState } from "./saver";
+import { createSaver, type Saver, type SaveState } from "./saver";
+import { useStickyCalm } from "./stickyCalm";
+import { UnsavedMark } from "./UnsavedMark";
 import { fadeVariables, isFaded } from "./stickyFade";
 import {
   currentPlatform,
+  endsComposition,
   findShortcutLabel,
   matchNoteShortcut,
   matchPrintShortcut,
@@ -134,9 +143,12 @@ import {
 import { ChatButton, NoteChat } from "./NoteChat";
 import { inChat } from "./chatRules";
 import { useHangarInstalled, useHangarWaiting } from "./useHangar";
+import { fileWords } from "./fileCardView";
+import { fileScope, type FileRefusal } from "./noteFiles";
 import { createImageCache } from "./noteImages";
 import { useImageNotice } from "./useImageNotice";
 import { ProgramMenu } from "./ProgramMenu";
+import { SymbolMark } from "./symbolIcons";
 
 interface Props {
   /** The window's label (`note-<scope>-<id>`); requests to this window carry it. */
@@ -178,12 +190,22 @@ async function noteFontReady(text: string): Promise<void> {
  */
 function createFileState() {
   let version: string | undefined;
+  /** The text of that version: what an append outside is told apart by (ADR 0068). */
+  let stored = "";
   let conflicted = false;
+  /** Set by the window: takes an append outside into the editor and answers the text of both. */
+  let appended = (): Promise<string | null> => Promise.resolve(null);
   return {
+    takeAppended: () => appended(),
+    onAppended: (handler: () => Promise<string | null>) => {
+      appended = handler;
+    },
     version: () => version,
     conflicted: () => conflicted,
-    read: (next: string) => {
+    text: () => stored,
+    read: (next: string, text: string) => {
       version = next;
+      stored = text;
       conflicted = false;
     },
     refused: () => {
@@ -275,6 +297,15 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const [images] = useState(() =>
     createImageCache().scope("", { read: readStickyImage, add: addStickyImage }),
   );
+  /** The note's attached files (ADR 0065), as the images. */
+  const [files] = useState(() =>
+    fileScope({
+      read: readStickyFile,
+      open: openStickyFile,
+      add: addStickyFile,
+      pick: pickStickyFiles,
+    }),
+  );
   /** Whether text can be recognized in images here (ADR 0051). */
   const [textOffered] = useState(() =>
     imageTextStatus()
@@ -284,6 +315,10 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   /** Why a pasted image was not taken, or what became of its text. */
   const imageNotice = useImageNotice();
   const { show: showImageNotice, clear: clearImageNotice } = imageNotice;
+  /** A file that was not opened (ADR 0065), with the ways on. */
+  const [refusal, setRefusal] = useState<FileRefusal | null>(null);
+  /** Large files being copied at the moment. */
+  const [copying, setCopying] = useState(0);
   /** The cursor's numbers for the status line; only the status line renders when they change. */
   const [cursor] = useState(createCursorStore);
   const progressTimer = useRef<number | null>(null);
@@ -303,12 +338,25 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const textRef = useRef("");
   /** The save state as a ref, for the change outside, which arrives between renders. */
   const [saveNow] = useState<{ state: SaveState }>(() => ({ state: "saved" }));
-  const [saver] = useState(() =>
-    createSaver({
+  const [saver] = useState(() => {
+    const made: Saver = createSaver({
       save: async (text) => {
         // Every save would be refused the same way; the text stays pending, the note says why.
         if (file.conflicted()) throw new Error("The note was changed outside; reload it first");
-        file.read(await writeSticky(text, file.version()));
+        let writing = text;
+        for (let tries = 1; ; tries += 1) {
+          try {
+            file.read(await writeSticky(writing, file.version()), writing);
+            return;
+          } catch (error) {
+            if (!isChanged(error) || tries >= APPEND_TRIES) throw error;
+            // Only appended to outside (the inbox, ADR 0068): the text of both is written.
+            const merged = await file.takeAppended();
+            if (merged === null) throw error;
+            made.replace(merged);
+            writing = merged;
+          }
+        }
       },
       onState: (state, error) => {
         saveNow.state = state;
@@ -324,12 +372,33 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           setCopyResult(null);
         }
       },
-    }),
-  );
-  // The editor gets its callbacks once; they read the current values through this.
-  const latest = useRef({ t });
+    });
+    return made;
+  });
+  // The note was appended to outside: the editor takes both and the file's new text is the base.
   useEffect(() => {
-    latest.current = { t };
+    file.onAppended(async () => {
+      let fresh: OpenedNote;
+      try {
+        fresh = await getSticky();
+      } catch (error) {
+        // Gone: the refusal stands. A failed reading is a failed save, tried again later.
+        if (storageError(error) === "not-found") return null;
+        throw error;
+      }
+      const merged = mergeAppend(file.text(), textRef.current, fresh.text);
+      if (merged === null) return null;
+      file.read(fresh.version, fresh.text);
+      textRef.current = merged;
+      editor.current?.update(merged);
+      setProgress(checklistProgress(merged));
+      return merged;
+    });
+  }, [file]);
+  // The editor gets its callbacks once; they read the current values through this.
+  const latest = useRef({ t, language });
+  useEffect(() => {
+    latest.current = { t, language };
   });
 
   const folder = (open: OpenedNote): NoteFolder => ({ path: open.path });
@@ -359,7 +428,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
         const canWrite = status.access.state === "writable";
         noteRef.current = content;
         textRef.current = content.text;
-        file.read(content.version);
+        file.read(content.version, content.text);
         setNote(content);
         setWritable(canWrite);
         setProgress(checklistProgress(content.text));
@@ -374,6 +443,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           onChange: (text) => {
             textRef.current = text;
             clearImageNotice();
+            setRefusal(null);
             if (progressTimer.current !== null) window.clearTimeout(progressTimer.current);
             progressTimer.current = window.setTimeout(() => {
               progressTimer.current = null;
@@ -408,8 +478,27 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           },
           hiddenChar: (code) => latest.current.t("code.hiddenChar", { code }),
           due: editorDue(latest.current.t),
+          dateHint: dateHintWords(latest.current.t),
           calc: editorCalc(latest.current.t),
           formatBar: { ...formatBarWords(latest.current.t, PLATFORM), onShown: setSelecting },
+          files: {
+            scope: () => files,
+            words: fileWords(latest.current.t, latest.current.language),
+            onFailed: (error) => {
+              const message = errorMessage(error, "action");
+              if (message !== null) showImageNotice(message.key);
+            },
+            onDropped: () => {
+              showImageNotice("files.dropped");
+            },
+            onCopying: () => {
+              setCopying((count) => count + 1);
+              return () => {
+                setCopying((count) => count - 1);
+              };
+            },
+            onRefused: setRefusal,
+          },
           images: {
             text: {
               bind: () => ({
@@ -459,7 +548,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       editor.current?.destroy();
       editor.current = null;
     };
-  }, [saver, retitle, file, cursor, images, textOffered, showImageNotice, clearImageNotice]);
+  }, [saver, retitle, file, cursor, images, files, textOffered, showImageNotice, clearImageNotice]);
 
   // The window is hidden until this says so. An effect, so what it waited for is on the page.
   useEffect(() => {
@@ -483,6 +572,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
     async (tab?: number) => {
       if (closing.current) return;
       closing.current = true;
+      const asked = Date.now();
       // What the backend closes: it removes an empty new note itself, and refuses while another
       // tab cannot save, which then comes to the front.
       const tabbed =
@@ -507,7 +597,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       // again within 10 s closes anyway (leaveAnyway.ts), so the note cannot trap the person.
       const saved = (await saver.flush()) && utf8Bytes(textRef.current) <= MAX_NOTE_BYTES;
       if (!saved) {
-        if (!leaveAnyway.refused()) {
+        if (!leaveAnyway.refused(asked)) {
           setStuck(true);
           closing.current = false;
           return;
@@ -630,7 +720,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
     try {
       const fresh = await getSticky();
       saver.discard();
-      file.read(fresh.version);
+      file.read(fresh.version, fresh.text);
       noteRef.current = fresh;
       textRef.current = fresh.text;
       setNote(fresh);
@@ -656,6 +746,8 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
    * says so, with a way to copy it.
    */
   const followOutside = useCallback(async () => {
+    const known = file.version();
+    const shown = textRef.current;
     let fresh: OpenedNote;
     try {
       fresh = await getSticky();
@@ -664,10 +756,12 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       return;
     }
     setGone(false);
+    // Saved or typed while it was read: this reading may be older than what the window holds.
+    if (file.version() !== known || textRef.current !== shown) return;
     if (fresh.version === file.version() || file.conflicted()) return;
     // A text over the limit never reached the saver, so its state says nothing about it.
     if (saveNow.state !== "saved" || utf8Bytes(textRef.current) > MAX_NOTE_BYTES) return;
-    file.read(fresh.version);
+    file.read(fresh.version, fresh.text);
     noteRef.current = fresh;
     textRef.current = fresh.text;
     setNote(fresh);
@@ -801,7 +895,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       if (action === null) return;
       if (action === "leave") {
         // This Escape ends a composition (Japanese, Chinese), nothing else.
-        if (event.isComposing) return;
+        if (endsComposition(event)) return;
         // A size being changed at an image is taken back first (ADR 0038).
         if (!menuOpen && editor.current?.cancelImageSize() === true) {
           event.preventDefault();
@@ -993,8 +1087,8 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
     tabsRef.current = view.tabs;
     setTabs(view.tabs);
     const open = noteRef.current;
-    if (open && open.onTop !== view.onTop) {
-      noteRef.current = { ...open, onTop: view.onTop };
+    if (open && (open.onTop !== view.onTop || open.symbol !== view.symbol)) {
+      noteRef.current = { ...open, onTop: view.onTop, symbol: view.symbol };
       setNote(noteRef.current);
     }
     // A desk set may have rolled an ordinary sticky note up or out (ADR 0048).
@@ -1079,9 +1173,14 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
   const style = { ...toneVariables(noteTone(color, theme)), ...fadeVariables() };
   const withKeys = (text: string, action: KeyedAction) =>
     t("common.withShortcut", { label: text, keys: shortcutLabel(action, PLATFORM, t) });
-  const formatLabel = (format: Format) => t(`format.${format}`);
+  const formatLabel = (format: (typeof FORMATS)[number]) => t(`format.${format}`);
 
   const toolsShown = focused || hovered;
+  const dictating = useDictationView().mode !== "idle";
+  const { calm, footRest, overlay, unsaved } = useStickyCalm({
+    busy: menuOpen || picking || hangarOpen || dictating,
+    saving: saveState === "pending" || saveState === "saving",
+  });
   const chatOffered = hangar.installed && writable && note !== null;
   const savedText =
     saveState === "failed" || tooLarge
@@ -1125,7 +1224,15 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
 
   return (
     <div
-      className={["note", hovered && "hovered", faded && "faded", rolledUp && "rolled"]
+      className={[
+        "note",
+        hovered && "hovered",
+        faded && "faded",
+        rolledUp && "rolled",
+        overlay && "overlay",
+        calm && "calm",
+        footRest && "foot-rest",
+      ]
         .filter(Boolean)
         .join(" ")}
       data-look={look}
@@ -1164,7 +1271,14 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
               role={rollNotice !== null && rolledUp ? "status" : undefined}
               data-tauri-drag-region
             >
-              {rollNotice !== null && rolledUp ? t(noticeKey(rollNotice)) : (note?.title ?? "")}
+              {rollNotice !== null && rolledUp ? (
+                t(noticeKey(rollNotice))
+              ) : (
+                <>
+                  <SymbolMark symbol={note?.symbol} />
+                  {note?.title ?? ""}
+                </>
+              )}
             </span>
             {progress.total > 0 && (
               <span className="note-head-progress" title={progressText} data-tauri-drag-region>
@@ -1174,6 +1288,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
                 <span className="sr-only">{progressText}</span>
               </span>
             )}
+            <span className="note-head-fill" data-tauri-drag-region />
             {!rolledUp && tabs.length < 2 && newButton}
           </>
         ) : (
@@ -1183,6 +1298,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
           </>
         )}
         <DriveSign language={language} compact />
+        {unsaved && <UnsavedMark />}
         {rolledUp ? (
           // The menu would not fit a rolled-up window, so rolling out has a button of its own.
           <button
@@ -1565,6 +1681,40 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
         >
           {t(imageNotice.key)}
         </p>
+      )}
+
+      {copying > 0 && (
+        <p key="copying" className="note-message" role="status">
+          {t("files.copying")}
+        </p>
+      )}
+
+      {refusal !== null && !rolledUp && (
+        <div key="refusal" className="note-message note-stuck note-ask" role="alert">
+          <p>{t(refusal.message)}</p>
+          {refusal.actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                setRefusal(null);
+                action.run();
+              }}
+            >
+              {t(action.label)}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              setRefusal(null);
+            }}
+          >
+            {t("notes.dismiss")}
+          </button>
+        </div>
       )}
 
       {rollNotice !== null && !rolledUp && (

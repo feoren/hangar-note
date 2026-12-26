@@ -2,11 +2,13 @@
 // file system access: every note goes through these. Each window may only call the commands its
 // capability grants (src-tauri/capabilities), and a sticky note only for its own note.
 
+import type { Density } from "./density";
 import type { Accent, Appearance } from "./appearance";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { CardMode, CardPlace } from "./cardLayout";
+import type { ListSort } from "./listGroups";
 import type {
   DictationModel,
   DictationOutcome,
@@ -18,6 +20,7 @@ import type { Language, MessageKey } from "./i18n";
 import type { Look } from "./looks";
 import type { RollAnswer } from "./rollUp";
 import type { NoteVersions, VersionsSummary } from "./versions";
+import type { FileWish } from "./noteFiles";
 
 /** A scope: a working folder (absolute) or `null` for "General". */
 export interface NoteFolder {
@@ -38,6 +41,8 @@ export interface FolderInfo {
 
 /** One row of the notes list (`NoteRow` in service.rs). */
 export interface NoteRow {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   folderKey: string;
   path: string | null;
   id: string;
@@ -52,10 +57,67 @@ export interface NoteRow {
   pinned?: boolean;
   /** In the archive (ADR 0032); left out by an older backend. */
   archived?: boolean;
+  /** The inbox note (ADR 0068); left out by an older backend. */
+  inbox?: boolean;
+  /** Put away until a day, or back from that (ADR 0074). */
+  snooze?: Snooze | null;
   /** Where its card lies in the paper look (ADR 0039); none for a card in the columns. */
   card?: CardPlace | null;
+  /** The first image of the note (ADR 0080); none without one. */
+  picture?: string | undefined;
   /** The start of the content (at most 16 KiB). */
   preview: string;
+}
+
+/** A note put away until the day `until`; `seen`: the day it was opened after it came back. */
+export interface Snooze {
+  until: string;
+  seen?: string | null;
+}
+
+/** A text snippet (ADR 0072); the key without its `;`. */
+export interface Snippet {
+  id: string;
+  key: string;
+  text: string;
+}
+
+export interface SnippetList {
+  snippets: Snippet[];
+  /** A newer version wrote the file: it is shown, not changed. */
+  newer: boolean;
+}
+
+/** One note of the clean-up page (ADR 0073). */
+export interface CleanupNote {
+  folderKey: string;
+  path: string | null;
+  id: string;
+  title: string;
+  updatedAt: number | null;
+  /** The day it was last opened; `null` when that was not recorded yet. */
+  opened: string | null;
+  /** The file as the page read it: a note changed since is not deleted. */
+  version: string;
+  color: NoteColor;
+  preview: string;
+  pinned: boolean;
+  onDesktop: boolean;
+  inbox: boolean;
+  /** Put away until a day, or back from that; an "Undo" of the archive gives it back. */
+  snooze: Snooze | null;
+  tasks: boolean;
+  reminder: boolean;
+  files: boolean;
+  linked: boolean;
+}
+
+export interface CleanupScan {
+  empty: CleanupNote[];
+  duplicates: CleanupNote[][];
+  old: CleanupNote[];
+  cut: boolean;
+  cancelled: boolean;
 }
 
 export interface SearchHit {
@@ -68,9 +130,12 @@ export interface SearchHit {
   color: NoteColor;
   onDesktop: boolean;
   /** As in `NoteRow`. */
+  symbol?: string | undefined;
   categories?: string[];
   pinned?: boolean;
   archived?: boolean;
+  inbox?: boolean;
+  snooze?: Snooze | null;
   card?: CardPlace | null;
   /** Found only in the text of one of its images (ADR 0051). */
   fromImage?: boolean;
@@ -78,6 +143,8 @@ export interface SearchHit {
 
 /** A note with everything an editor needs (`OpenedNote` in service.rs). */
 export interface OpenedNote {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   folderKey: string;
   path: string | null;
   id: string;
@@ -87,6 +154,8 @@ export interface OpenedNote {
   onDesktop: boolean;
   /** In the archive (ADR 0032); left out by an older backend. */
   archived?: boolean;
+  /** Put away until a day, or back from that (ADR 0074). */
+  snooze?: Snooze | null;
   onTop: boolean;
   /** The sticky note turns see-through while not in use (ADR 0018); left out by an older backend. */
   seeThrough?: boolean;
@@ -129,6 +198,8 @@ export interface TaskWritten {
 
 /** A note with its open tasks (`TaskNote`). */
 export interface TaskNote {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   folderKey: string;
   path: string | null;
   id: string;
@@ -189,6 +260,13 @@ export interface Category {
   id: string;
   name: string;
   color: NoteColor;
+}
+
+/** A saved search (`SavedSearch` in saved_searches.rs, ADR 0061). */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
 }
 
 /** One of the person's own templates (`Template` in templates.rs, ADR 0015). */
@@ -313,6 +391,10 @@ export interface ShortcutView {
 export type QuickSearchShortcut = "off" | "win-alt-f" | "win-shift-alt-f";
 /** The key combination of a note from the clipboard (ADR 0017). */
 export type ClipboardNoteShortcut = "off" | "win-alt-v" | "win-shift-alt-v";
+/** The key combination of a note from a part of the screen (ADR 0066), Windows only. */
+export type ScreenClipShortcut = "off" | "win-alt-s" | "win-shift-alt-s";
+/** The key combination that appends the clipboard to the inbox note (ADR 0068). */
+export type InboxShortcut = "off" | "win-alt-i" | "win-shift-alt-i";
 
 /** As `set_quick_search_shortcut` answers. */
 export interface QuickSearchShortcutView {
@@ -324,6 +406,18 @@ export interface QuickSearchShortcutView {
 export interface ClipboardNoteShortcutView {
   clipboardNoteShortcut: ClipboardNoteShortcut;
   clipboardNoteShortcutState: ShortcutState;
+}
+
+/** As `set_screen_clip_shortcut` answers. */
+export interface ScreenClipShortcutView {
+  screenClipShortcut: ScreenClipShortcut;
+  screenClipShortcutState: ShortcutState;
+}
+
+/** As `set_inbox_shortcut` answers. */
+export interface InboxShortcutView {
+  inboxShortcut: InboxShortcut;
+  inboxShortcutState: ShortcutState;
 }
 
 /** What the quick search window learns of the settings: its look, nothing else. */
@@ -339,6 +433,8 @@ export interface SearchLook {
 
 /** One row of the quick search (`QuickHit` in quick_search.rs); it carries no path. */
 export interface QuickHit {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   folderKey: string;
   id: string;
   title: string;
@@ -383,8 +479,14 @@ export interface Settings {
   openStickies?: StickyOpen;
   /** The lines of a note in the list; left out by an older backend: 2. */
   listLines?: ListLines;
+  /** Words naming another note are offered as links (ADR 0076); left out by an older backend. */
+  linkHints?: boolean;
+  /** Small pictures in the list (ADR 0080). */
+  listPictures?: boolean;
   /** How much of an open note shows its color (ADR 0057); left out by an older backend: calm. */
   noteTint?: NoteTint;
+  /** The spacing of list and sidebar (ADR 0081); left out by an older backend: normal. */
+  density?: Density;
   /** The font of the notes' text (ADR 0042); left out, the system's. */
   noteFont?: NoteFont;
   /** Whether due tasks remind (ADR 0046) and when one without a time does, `HH:MM`. */
@@ -392,6 +494,11 @@ export interface Settings {
   reminderTime?: string;
   /** The size of the notes' text in percent; changed only through `setNoteTextSize`. */
   textSize?: number;
+  /**
+   * The introduction still waits (ADR 0064); left out by an older backend. Saving can only end it,
+   * never bring it back.
+   */
+  intro?: boolean;
 }
 
 /** The fonts a note can be shown in; the same values as the core's `NoteFont`. */
@@ -436,8 +543,12 @@ export interface SettingsView extends Settings {
    * Optional for the same reason: a backend without it leaves it out, and the sidebar is open.
    */
   sidebarOpen?: boolean;
+  /** Titles never offered. Changed through `ignoreLinkTitle` and `resetIgnoredLinks`. */
+  ignoredLinkTitles?: string[];
   /** How the paper look's cards behave when moved (ADR 0039); left out by an older backend. */
   cardMode?: CardMode;
+  /** What the list is sorted by (ADR 0061); left out by an older backend. */
+  listSort?: ListSort;
   /** The sidebar's width in px as dragged (`settings.json`); left out by an older backend. */
   sidebarWidth?: number;
   /**
@@ -455,6 +566,11 @@ export interface SettingsView extends Settings {
   quickSearchShortcutState?: ShortcutState;
   clipboardNoteShortcut?: ClipboardNoteShortcut;
   clipboardNoteShortcutState?: ShortcutState;
+  screenClipShortcut?: ScreenClipShortcut;
+  screenClipShortcutState?: ShortcutState;
+  /** The inbox's combination (ADR 0068); left out by an older backend. */
+  inboxShortcut?: InboxShortcut;
+  inboxShortcutState?: ShortcutState;
   /** Whether the app looks for updates by itself (ADR 0014); left out by an older backend. */
   updateChecks?: boolean;
   /** Whether earlier versions of the notes are kept (ADR 0019); left out by an older backend. */
@@ -488,6 +604,10 @@ export interface TrayLabels {
   newNote: string;
   /** "Note for today" (ADR 0015). */
   today: string;
+  /** "New note from screen area" (ADR 0066); the tray shows it on Windows only. */
+  screenClip: string;
+  /** "Append clipboard to inbox" (ADR 0068). */
+  inbox: string;
   showAll: string;
   /** "Arrange sticky notes" (ADR 0018). */
   arrange: string;
@@ -959,6 +1079,16 @@ export const COMMAND_ERRORS = [
   "not-allowed",
   "invalid",
   "category-exists",
+  "search-name-invalid",
+  "search-query-invalid",
+  "search-exists",
+  "search-limit",
+  "search-newer",
+  "snippet-key-invalid",
+  "snippet-text-invalid",
+  "snippet-exists",
+  "snippet-limit",
+  "snippet-newer",
   "category-limit",
   "set-exists",
   "set-limit",
@@ -978,6 +1108,16 @@ export const COMMAND_ERRORS = [
   "image-type",
   "image-too-large",
   "image-missing",
+  "file-too-large",
+  "file-missing",
+  "file-not-plain",
+  "file-too-many",
+  "file-changed",
+  "file-busy",
+  "has-files",
+  "leaves-files",
+  "too-many-notes",
+  "has-images",
 ] as const;
 export type CommandError = (typeof COMMAND_ERRORS)[number];
 
@@ -1061,9 +1201,48 @@ export const addNoteImage = (folder: NoteFolder, data: string) =>
 /** An image of the notes of `folder` as `{ mime, data }`, read by `noteImages.ts`. */
 export const readNoteImage = (folder: NoteFolder, path: string) =>
   invoke<unknown>("read_note_image", { folder, path });
+/** The small picture of a note for the list (ADR 0080), `{ mime, data }` or `null`. */
+export const readNoteThumbnail = (folder: NoteFolder, id: string, path: string) =>
+  invoke<unknown>("read_note_thumbnail", { folder, id, path });
 /** The same for a sticky note; the backend knows its scope by the window. */
 export const addStickyImage = (data: string) => invoke<string>("add_sticky_image", { data });
 export const readStickyImage = (path: string) => invoke<unknown>("read_sticky_image", { path });
+
+// Files attached to private notes (ADR 0065). `noteFiles.ts` checks what comes back. A drop's
+// bytes go as the raw body; name and folder travel percent encoded in headers.
+export interface PickedFiles {
+  files: { address: string; name: string }[];
+  /** The code of the first chosen file that was not attached. */
+  failed: string | null;
+}
+export const addNoteFile = (folder: NoteFolder, name: string, bytes: Uint8Array) =>
+  invoke<{ address: string; name: string }>("add_note_file", bytes, {
+    headers: {
+      "x-folder": encodeURIComponent(JSON.stringify(folder)),
+      "x-name": encodeURIComponent(name),
+    },
+  });
+export const addStickyFile = (name: string, bytes: Uint8Array) =>
+  invoke<{ address: string; name: string }>("add_sticky_file", bytes, {
+    headers: { "x-name": encodeURIComponent(name) },
+  });
+/** `copying` is called once files are chosen, with whether copying them takes a moment. */
+function copyingChannel(copying: (large: boolean) => void): Channel<boolean> {
+  const channel = new Channel<boolean>();
+  channel.onmessage = copying;
+  return channel;
+}
+export const pickNoteFiles = (folder: NoteFolder, copying: (large: boolean) => void) =>
+  invoke<PickedFiles>("pick_note_files", { folder, copying: copyingChannel(copying) });
+export const pickStickyFiles = (copying: (large: boolean) => void) =>
+  invoke<PickedFiles>("pick_sticky_files", { copying: copyingChannel(copying) });
+export const readNoteFile = (folder: NoteFolder, address: string) =>
+  invoke<unknown>("read_note_file", { folder, address });
+export const readStickyFile = (address: string) => invoke<unknown>("read_sticky_file", { address });
+export const openNoteFile = (folder: NoteFolder, address: string, wish: FileWish) =>
+  invoke<unknown>("open_note_file", { folder, address, wish });
+export const openStickyFile = (address: string, wish: FileWish) =>
+  invoke<unknown>("open_sticky_file", { address, wish });
 /** A new note titled "`base` N" (the smallest free N). */
 export const createNote = (folder: NoteFolder, base: string) =>
   invoke<OpenedNote>("create_note", { folder, base });
@@ -1187,6 +1366,8 @@ export const closeNote = () => invoke<null>("close_note");
 
 /** One tab of the calling sticky window (ADR 0043): never which note it is. */
 export interface TabRow {
+  /** The sign before its title (ADR 0079), a name of `symbols.json`. */
+  symbol?: string | undefined;
   /** The number the window names the tab by. */
   tab: number;
   title: string;
@@ -1198,6 +1379,8 @@ export interface TabRow {
 
 /** The tabs of the calling window; none for an ordinary sticky note. */
 export interface TabsView {
+  /** The symbol of the window's own note (ADR 0079). */
+  symbol?: string | undefined;
   tabs: TabRow[];
   onTop: boolean;
 }
@@ -1284,6 +1467,16 @@ export const setQuickSearchShortcut = (choice: QuickSearchShortcut) =>
 /** The same for a note from the clipboard (ADR 0017). */
 export const setClipboardNoteShortcut = (choice: ClipboardNoteShortcut) =>
   invoke<ClipboardNoteShortcutView>("set_clipboard_note_shortcut", { choice });
+/** The same for a note from a part of the screen (ADR 0066). */
+export const setScreenClipShortcut = (choice: ScreenClipShortcut) =>
+  invoke<ScreenClipShortcutView>("set_screen_clip_shortcut", { choice });
+/** Starts the selection of a part of the screen. */
+export const takeScreenClip = () => invoke<null>("take_screen_clip");
+export const setInboxShortcut = (choice: InboxShortcut) =>
+  invoke<InboxShortcutView>("set_inbox_shortcut", { choice });
+/** Makes a private note the inbox or lets it go (ADR 0068). */
+export const setNoteInbox = (folder: NoteFolder, id: string, inbox: boolean) =>
+  invoke<boolean>("set_note_inbox", { folder, id, inbox });
 
 /**
  * The rows of the quick search as the window keeps them: each field checked, a row that lacks
@@ -1321,6 +1514,7 @@ export function parseQuickHits(value: unknown): QuickHit[] {
       archived: archived === true,
       shared: shared === true,
       ...(item.fromImage === true && { fromImage: true }),
+      ...(typeof item.symbol === "string" && { symbol: item.symbol }),
     });
   }
   return rows;
@@ -1381,6 +1575,35 @@ export const setUpdateChecks = (enabled: boolean) =>
 /** Every note's text in another size (ADR 0042); answers the size. */
 export const setNoteTextSize = (size: number) => invoke<number>("set_note_text_size", { size });
 export const setTrayLabels = (labels: TrayLabels) => invoke<null>("set_tray_labels", { labels });
+export const setListSort = (sort: ListSort) => invoke<ListSort>("set_list_sort", { sort });
+export const listSnippets = () => invoke<SnippetList>("list_snippets");
+export const createSnippet = (key: string, text: string) =>
+  invoke<Snippet>("create_snippet", { key, text });
+export const updateSnippet = (id: string, key: string, text: string) =>
+  invoke<Snippet>("update_snippet", { id, key, text });
+export const deleteSnippet = (id: string) => invoke<null>("delete_snippet", { id });
+export const restoreSnippet = (id: string) => invoke<Snippet>("restore_snippet", { id });
+/** Puts a note away, or back with `null` (ADR 0074); answers what it had before. */
+export const setNoteSnooze = (folder: NoteFolder, id: string, snooze: Snooze | null) =>
+  invoke<Snooze | null>("set_note_snooze", { folder, id, snooze });
+/** The person opened a note that is back. */
+export const seeNoteSnooze = (folder: NoteFolder, id: string) =>
+  invoke<null>("see_note_snooze", { folder, id });
+export const cleanupScan = (folders: readonly NoteFolder[]) =>
+  invoke<CleanupScan>("cleanup_scan", { folders });
+export const cleanupCancel = () => invoke<null>("cleanup_cancel");
+export const cleanupDelete = (
+  notes: readonly { folder: NoteFolder; id: string; version: string }[],
+) => invoke<(string | null)[]>("cleanup_delete", { notes });
+export const listSavedSearches = () => invoke<SavedSearch[]>("list_saved_searches");
+export const createSavedSearch = (name: string, query: string) =>
+  invoke<SavedSearch>("create_saved_search", { name, query });
+export const renameSavedSearch = (id: string, name: string) =>
+  invoke<SavedSearch>("rename_saved_search", { id, name });
+export const deleteSavedSearch = (id: string) => invoke<null>("delete_saved_search", { id });
+/** "Undo" of a delete; the backend kept what was deleted. */
+export const restoreSavedSearch = (id: string) =>
+  invoke<SavedSearch>("restore_saved_search", { id });
 export const listCategories = () => invoke<Category[]>("list_categories");
 /** A new category at the end; without `color` in the next free one. */
 export const createCategory = (name: string, color: NoteColor | null = null) =>
@@ -1401,6 +1624,9 @@ export const setNoteCategory = (
   category: string,
   member: boolean,
 ) => invoke<string[]>("set_note_category", { folder, id, category, member });
+/** Gives a note its symbol, or takes it away with `null` (ADR 0079); answers what it has now. */
+export const setNoteSymbol = (folder: NoteFolder, id: string, symbol: string | null) =>
+  invoke<string | null>("set_note_symbol", { folder, id, symbol });
 /** Pins a note to the top of the list or lets it go; answers whether it is pinned. */
 export const setNotePinned = (folder: NoteFolder, id: string, pinned: boolean) =>
   invoke<boolean>("set_note_pinned", { folder, id, pinned });
@@ -1525,6 +1751,15 @@ function onSignal(event: string, handler: () => void): Promise<UnlistenFn> {
 
 export const onNotesChanged = (handler: () => void) => onSignal(NOTES_CHANGED_EVENT, handler);
 export const onHubRequests = (handler: () => void) => onSignal(HUB_REQUESTS_EVENT, handler);
+/** Text was appended to the inbox note `title`; `new` says why it was made just now. */
+export interface InboxAppended {
+  title: string;
+  new: "nonechosen" | "archived" | "full" | null;
+}
+export const onInboxAppended = (handler: (said: InboxAppended) => void) =>
+  listen<InboxAppended>("inbox-appended", ({ payload }) => {
+    handler(payload);
+  });
 export const onHangarSessionsChanged = (handler: () => void) =>
   onSignal(HANGAR_SESSIONS_CHANGED_EVENT, handler);
 export const onHangarWaitingChanged = (handler: () => void) =>
@@ -1543,6 +1778,17 @@ export function onUpdateChanged(handler: (view: UpdateView) => void): Promise<Un
 
 export const onDriveSyncChanged = (handler: () => void) =>
   onSignal(DRIVE_SYNC_CHANGED_EVENT, handler);
+
+/** No note came of a screen selection (ADR 0066); the payload is the error's code. */
+export function onScreenClipFailed(handler: (code: unknown) => void): Promise<UnlistenFn> {
+  return listen<unknown>(
+    "screen-clip-failed",
+    (event) => {
+      handler(event.payload);
+    },
+    { target: "hub" },
+  );
+}
 
 /** An import's progress (ADR 0029); the notes area reads the payload (`importFlow.ts`). */
 export function onImportProgress(handler: (payload: unknown) => void): Promise<UnlistenFn> {
@@ -1639,3 +1885,64 @@ export const removeDictationModel = (model: DictationModel) =>
 export const onDictationPrefs = (handler: () => void) =>
   onSignal("dictation-prefs-changed", handler);
 export const onDictationStatus = (handler: () => void) => onSignal("dictation-status", handler);
+
+// ---- Splitting and merging notes (ADR 0075) ----------------------------------------------------
+
+export interface SplitResult {
+  /** The new note, beside the old one. */
+  id: string;
+  title: string;
+  /** Names this split for `undoRestructure`. */
+  undo: number;
+}
+
+export interface MergeResult {
+  path: string | null;
+  id: string;
+  title: string;
+  /** Sources that went into the trash. */
+  trashed: number;
+  /** Sources that stayed as they were: their text is there twice now. */
+  kept: number;
+  /** Notes whose links to a source could not be rewritten. */
+  skipped: number;
+  undo: number;
+}
+
+/**
+ * Moves `moved` out of a note into a new note with a link in its place. `before`, `moved` and
+ * `after` are the whole text at version `expected`, else the answer is `changed`.
+ */
+export function splitNote(request: {
+  folder: NoteFolder;
+  id: string;
+  expected: string;
+  before: string;
+  moved: string;
+  after: string;
+  title: string;
+  fallback: string;
+}): Promise<SplitResult> {
+  return invoke("split_note", request);
+}
+
+export function mergeNotes(
+  sources: readonly { folder: NoteFolder; id: string }[],
+  title: string,
+  fallback: string,
+): Promise<MergeResult> {
+  return invoke("merge_notes", { sources, title, fallback });
+}
+
+/** Takes a split or a merge back; `changed` when a note was written since, then nothing is. */
+export function undoRestructure(undo: number): Promise<number> {
+  return invoke("undo_restructure", { undo });
+}
+
+export function ignoreLinkTitle(title: string): Promise<void> {
+  return invoke("ignore_link_title", { title });
+}
+
+export function resetIgnoredLinks(): Promise<void> {
+  return invoke("reset_ignored_links");
+}

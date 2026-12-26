@@ -12,10 +12,11 @@ use tauri::{AppHandle, Emitter as _, Manager as _, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt as _;
 
 use crate::autostart;
-use crate::image_gate::ImageGate;
+use crate::image_gate::{ImageGate, ThumbGate};
 use crate::image_text;
 use crate::project_sticky::{self, HiddenSticky, ProjectStickies};
 use crate::reminders;
+use crate::screen_clip;
 use crate::settings_view::{self, WindowSettings};
 use crate::shortcut::{self, ShortcutStatus};
 use crate::sticky_tabs;
@@ -32,7 +33,8 @@ use hangar_note_core::export::{self, ExportError};
 use hangar_note_core::family::{self, FamilyApp, FamilyAppView, FamilyGate};
 use hangar_note_core::history::HistorySummary;
 use hangar_note_core::hotkey::{
-    ClipboardNoteShortcut, GlobalAction, NewNoteShortcut, QuickSearchShortcut, ShortcutState,
+    ClipboardNoteShortcut, GlobalAction, InboxShortcut, NewNoteShortcut, QuickSearchShortcut,
+    ScreenClipShortcut, ShortcutState,
 };
 use hangar_note_core::images::{self, ImageData};
 use hangar_note_core::meta::{NoteColor, NoteLook};
@@ -44,6 +46,7 @@ use hangar_note_core::program::{OpenProgram, ProgramName};
 use hangar_note_core::quick_search::QuickHit;
 use hangar_note_core::replies::{NoteReply, Replies};
 use hangar_note_core::requests::{HubRequest, LinkGate, Requests};
+use hangar_note_core::saved_searches::SavedSearch;
 use hangar_note_core::service::{
     BranchCreated, BranchLookup, CardChange, Editor, HitRow, LinkTarget, LinkedNote, NoteRow,
     NoteVersions, NotesService, OpenTasks, OpenedNote, ProjectBranch, Renamed, TaskNotes,
@@ -51,7 +54,7 @@ use hangar_note_core::service::{
 };
 use hangar_note_core::service::{BulkChange, NoteTarget, MAX_BULK_NOTES};
 use hangar_note_core::settings::{
-    Accent, Appearance, CardMode, Look, Settings, SettingsStore, Theme,
+    Accent, Appearance, CardMode, ListSort, Look, Settings, SettingsStore, Theme,
 };
 use hangar_note_core::templates::{DeletedTemplateRef, TemplateView};
 use hangar_note_core::to_hangar::{HangarLink, SendView, SessionsView, WaitingNote};
@@ -74,6 +77,16 @@ pub struct SettingsView {
     pub new_note_shortcut_state: ShortcutState,
     pub quick_search_shortcut_state: ShortcutState,
     pub clipboard_note_shortcut_state: ShortcutState,
+    pub screen_clip_shortcut_state: ShortcutState,
+    pub inbox_shortcut_state: ShortcutState,
+}
+
+/// The stored key combination of a part of the screen and whether it is registered.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenClipShortcutView {
+    pub screen_clip_shortcut: ScreenClipShortcut,
+    pub screen_clip_shortcut_state: ShortcutState,
 }
 
 /// The stored key combination of the quick search and whether it is registered.
@@ -90,6 +103,14 @@ pub struct QuickSearchShortcutView {
 pub struct ClipboardNoteShortcutView {
     pub clipboard_note_shortcut: ClipboardNoteShortcut,
     pub clipboard_note_shortcut_state: ShortcutState,
+}
+
+/// What [`set_inbox_shortcut`] answers.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxShortcutView {
+    pub inbox_shortcut: InboxShortcut,
+    pub inbox_shortcut_state: ShortcutState,
 }
 
 /// What the quick search window needs to look right (ADR 0017): language, theme and look, and
@@ -149,7 +170,7 @@ fn status_view(
     }
 }
 
-fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
+pub(crate) fn hub_only(window: &WebviewWindow) -> Result<(), AppError> {
     if window.label() == HUB_LABEL {
         Ok(())
     } else {
@@ -346,7 +367,9 @@ pub async fn read_note(
     id: String,
 ) -> Result<OpenedNote, AppError> {
     checked_key(window.label(), &folder, &id)?;
-    Ok(service.open_note(&folder, &id)?)
+    let note = service.open_note(&folder, &id)?;
+    service.note_opened(&folder, &id, &hangar_note_core::capture::local_now().date());
+    Ok(note)
 }
 
 /// The note of the calling sticky window.
@@ -355,7 +378,17 @@ pub async fn get_sticky(
     window: WebviewWindow,
     service: Service<'_>,
 ) -> Result<OpenedNote, AppError> {
-    windows::sticky_note(&service, window.label())
+    let note = windows::sticky_note(&service, window.label())?;
+    let folder = NoteFolder {
+        path: note.path.clone(),
+    };
+    // Also at the start and after outside changes, so no snooze counts as seen here (ADR 0074).
+    service.note_opened(
+        &folder,
+        &note.id,
+        &hangar_note_core::capture::local_now().date(),
+    );
+    Ok(note)
 }
 
 /// Saves a note; returns the file's new version. `expected`: the version the editor read (or last
@@ -429,6 +462,25 @@ pub async fn read_note_image(
 ) -> Result<ImageData, AppError> {
     hub_only(&window)?;
     read_image(&gate, service.inner(), folder, path).await
+}
+
+/// The small picture of a private note's image in the list (ADR 0080); `path` is the address its row
+/// named, checked like every image address.
+#[tauri::command]
+pub async fn read_note_thumbnail(
+    window: WebviewWindow,
+    service: Service<'_>,
+    gate: State<'_, ThumbGate>,
+    folder: NoteFolder,
+    id: String,
+    path: String,
+) -> Result<Option<ImageData>, AppError> {
+    hub_only(&window)?;
+    let service = Arc::clone(service.inner());
+    Ok(gate
+        .0
+        .run(move || service.thumbnail(&folder, &id, &path))
+        .await??)
 }
 
 /// `add_note_image` for a sticky note; the scope is the one of its window.
@@ -1103,6 +1155,7 @@ pub async fn export_note(
     let worker = Arc::clone(service.inner());
     let missing = tauri::async_runtime::spawn_blocking(move || {
         images::copy_beside(worker.store(), &folder, &content, &path)
+            + hangar_note_core::attachments::copy_beside(worker.store(), &folder, &content, &path)
     })
     .await
     .map_err(|error| AppError::Task(error.to_string()))?;
@@ -1213,6 +1266,8 @@ pub async fn get_settings(
         new_note_shortcut_state: status.state(GlobalAction::NewNote),
         quick_search_shortcut_state: status.state(GlobalAction::QuickSearch),
         clipboard_note_shortcut_state: status.state(GlobalAction::ClipboardNote),
+        screen_clip_shortcut_state: status.state(GlobalAction::ScreenClip),
+        inbox_shortcut_state: status.state(GlobalAction::Inbox),
     })))
 }
 
@@ -1277,6 +1332,67 @@ pub async fn set_clipboard_note_shortcut(
     })
 }
 
+/// The key combination of a part of the screen as a note (ADR 0066), stored and registered as the
+/// one for a new note is.
+#[tauri::command]
+pub async fn set_screen_clip_shortcut(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    choice: ScreenClipShortcut,
+) -> Result<ScreenClipShortcutView, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_screen_clip_shortcut(choice)?;
+    let state = shortcut::apply(&app, GlobalAction::ScreenClip, saved.screen_clip_shortcut);
+    announce_settings(&app);
+    Ok(ScreenClipShortcutView {
+        screen_clip_shortcut: saved.screen_clip_shortcut,
+        screen_clip_shortcut_state: state,
+    })
+}
+
+/// "New note from a screen area" of the notes area (ADR 0066): the selection starts.
+#[tauri::command]
+pub async fn take_screen_clip(app: AppHandle, window: WebviewWindow) -> Result<(), AppError> {
+    hub_only(&window)?;
+    screen_clip::take(&app);
+    Ok(())
+}
+
+/// Stores the key combination of the inbox and registers it.
+#[tauri::command]
+pub async fn set_inbox_shortcut(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    choice: InboxShortcut,
+) -> Result<InboxShortcutView, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_inbox_shortcut(choice)?;
+    let state = shortcut::apply(&app, GlobalAction::Inbox, saved.inbox_shortcut);
+    Ok(InboxShortcutView {
+        inbox_shortcut: saved.inbox_shortcut,
+        inbox_shortcut_state: state,
+    })
+}
+
+/// Makes a private note the inbox or lets it go (ADR 0068).
+#[tauri::command]
+pub async fn set_note_inbox(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    inbox: bool,
+) -> Result<bool, AppError> {
+    hub_only(&window)?;
+    let now = service.set_inbox(&folder, &id, inbox)?;
+    // It named the note that was the inbox until now.
+    reminders::forget_inbox(&app);
+    Ok(now)
+}
+
 #[tauri::command]
 pub async fn set_settings(
     app: AppHandle,
@@ -1286,6 +1402,9 @@ pub async fn set_settings(
 ) -> Result<Settings, AppError> {
     hub_only(&window)?;
     let saved = settings.set(value)?;
+    // Pictures switched off leave no thumbnails behind.
+    app.state::<Arc<NotesService>>()
+        .keep_thumbnails(saved.list_pictures);
     windows::apply_theme(&app, saved.theme);
     reminders::wake(&app);
     announce_settings(&app);
@@ -1356,6 +1475,33 @@ pub async fn set_hub_on_top(
     Ok(saved.hub_on_top)
 }
 
+/// Stops offering one title as a link (ADR 0076).
+#[tauri::command]
+pub async fn ignore_link_title(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    title: String,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    settings.ignore_link_title(&title)?;
+    announce_settings(&app);
+    Ok(())
+}
+
+/// Offers every ignored title again (ADR 0076).
+#[tauri::command]
+pub async fn reset_ignored_links(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    settings.reset_ignored_links()?;
+    announce_settings(&app);
+    Ok(())
+}
+
 /// The notes area's sidebar shown or folded away, stored in `settings.json` for the next start.
 /// Returns the stored value.
 #[tauri::command]
@@ -1384,6 +1530,20 @@ pub async fn set_card_mode(
     let saved = settings.set_card_mode(mode)?;
     announce_settings(&app);
     Ok(saved.card_mode)
+}
+
+/// What the notes list is sorted by (ADR 0061), stored in `settings.json`. Returns the stored value.
+#[tauri::command]
+pub async fn set_list_sort(
+    app: AppHandle,
+    window: WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    sort: ListSort,
+) -> Result<ListSort, AppError> {
+    hub_only(&window)?;
+    let saved = settings.set_list_sort(sort)?;
+    announce_settings(&app);
+    Ok(saved.list_sort)
 }
 
 /// The size of every note's text in percent (ADR 0042), from the notes area or either kind of
@@ -1523,6 +1683,62 @@ pub async fn drive_sync_status(
     Ok(drive_view_for(window.label(), drive.view()))
 }
 
+/// The saved searches (ADR 0061), read anew from disk.
+#[tauri::command]
+pub async fn list_saved_searches(
+    window: WebviewWindow,
+    service: Service<'_>,
+) -> Result<Vec<SavedSearch>, AppError> {
+    hub_only(&window)?;
+    Ok(service.list_saved_searches())
+}
+
+/// A new saved search at the end.
+#[tauri::command]
+pub async fn create_saved_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    name: String,
+    query: String,
+) -> Result<SavedSearch, AppError> {
+    hub_only(&window)?;
+    Ok(service.create_saved_search(&name, &query)?)
+}
+
+/// A new name for a saved search.
+#[tauri::command]
+pub async fn rename_saved_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+    name: String,
+) -> Result<SavedSearch, AppError> {
+    hub_only(&window)?;
+    Ok(service.rename_saved_search(&id, &name)?)
+}
+
+/// Deletes a saved search, never a note.
+#[tauri::command]
+pub async fn delete_saved_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+) -> Result<(), AppError> {
+    hub_only(&window)?;
+    Ok(service.delete_saved_search(&id)?)
+}
+
+/// "Undo" of a delete: the saved search back at its place.
+#[tauri::command]
+pub async fn restore_saved_search(
+    window: WebviewWindow,
+    service: Service<'_>,
+    id: String,
+) -> Result<SavedSearch, AppError> {
+    hub_only(&window)?;
+    Ok(service.restore_saved_search(&id)?)
+}
+
 /// The person's categories in their order (ADR 0011), read anew from disk.
 #[tauri::command]
 pub async fn list_categories(
@@ -1632,6 +1848,24 @@ pub async fn set_note_pinned(
     let pinned = service.set_pinned(&folder, &id, pinned)?;
     notify_hub(&app);
     Ok(pinned)
+}
+
+/// Gives a note the sign before its title, or takes it away with `null` (ADR 0079); answers what
+/// it has now. Its sticky note and its tabs show it too.
+#[tauri::command]
+pub async fn set_note_symbol(
+    app: AppHandle,
+    window: WebviewWindow,
+    service: Service<'_>,
+    folder: NoteFolder,
+    id: String,
+    symbol: Option<String>,
+) -> Result<Option<&'static str>, AppError> {
+    hub_only(&window)?;
+    let now = service.set_symbol(&folder, &id, symbol.as_deref())?;
+    sticky_tabs::notify(&app, &service, &NotesService::key(&folder, &id)?);
+    notify_hub(&app);
+    Ok(now)
 }
 
 /// The archived notes of a scope (ADR 0032), as rows of the archive's list.

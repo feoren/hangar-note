@@ -21,6 +21,8 @@ import {
   removeOwnColor,
   setAutostart,
   setClipboardNoteShortcut,
+  setScreenClipShortcut,
+  setInboxShortcut,
   setNewNoteShortcut,
   setQuickSearchShortcut,
   setSettings,
@@ -75,21 +77,34 @@ import {
 } from "./icons";
 import { AREA_LINE_NUMBERS, useLineNumbers } from "./lineNumbersChoice";
 import { lockedSetMinutes } from "./lockedApi";
+import { LinkHintsSection } from "./LinkHintsSection";
 import { LockedSection } from "./LockedSection";
 import { LOOK_HINTS, LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   CLIPBOARD_NOTE_SHORTCUTS,
   clipboardNoteShortcutLabel,
+  screenClipShortcutLabel,
+  SCREEN_CLIP_SHORTCUTS,
+  inboxShortcutLabel,
   currentPlatform,
   NEW_NOTE_SHORTCUTS,
   newNoteShortcutLabel,
   QUICK_SEARCH_SHORTCUTS,
+  INBOX_SHORTCUTS,
   quickSearchShortcutLabel,
   type Platform,
+  endsComposition,
 } from "./shortcuts";
 import { SettingsTabs } from "./SettingsTabs";
 import { ReminderSettings } from "./ReminderSettings";
-import { SECTION_NAMES, settingsSections, type SettingsSection } from "./settingsSections";
+import {
+  askedSection,
+  forgetAskedSection,
+  SECTION_NAMES,
+  settingsSections,
+  type SettingsSection,
+} from "./settingsSections";
+import { SnippetsSection } from "./SnippetsSection";
 import { TemplatesSection } from "./TemplatesSection";
 import { UpdateSection } from "./UpdateSection";
 import { VersionsSection } from "./VersionsSection";
@@ -216,7 +231,8 @@ export function NotesSettings({
   const [failed, setFailed] = useState<MessageKey | null>(null);
   const id = useId();
   const hintId = useId();
-  const [chosen, setChosen] = useState<SettingsSection>("general");
+  const [chosen, setChosen] = useState<SettingsSection>(askedSection);
+  useEffect(forgetAskedSection, []);
   /** The picker: a new color (`null`), or the own color being changed. */
   const [picking, setPicking] = useState<{ color: CustomColor | null } | null>(null);
   /** Where the focus goes when the picker closes: an own color's swatch, `null` the plus. */
@@ -453,6 +469,21 @@ export function NotesSettings({
                   </fieldset>
                 )}
 
+                <div className="field">
+                  <label className="check-field">
+                    <input
+                      type="checkbox"
+                      name="listPictures"
+                      checked={settings.listPictures ?? true}
+                      onChange={(event) => {
+                        save({ listPictures: event.target.checked });
+                      }}
+                    />
+                    {t("settings.listPictures")}
+                  </label>
+                  <p className="field-hint">{t("settings.listPicturesHint")}</p>
+                </div>
+
                 {/* The paper look and the sticky notes are always in full color (ADR 0057). */}
                 {app.look === "hangar" && (
                   <fieldset className="field">
@@ -559,6 +590,20 @@ export function NotesSettings({
                   <p className="field-hint">{t("settings.openStickiesHint")}</p>
                 </fieldset>
 
+                {settings.linkHints !== undefined && (
+                  <LinkHintsSection
+                    t={t}
+                    on={settings.linkHints}
+                    ignored={settings.ignoredLinkTitles?.length ?? 0}
+                    onChange={(linkHints) => {
+                      save({ linkHints });
+                    }}
+                    onFailed={(e: unknown) => {
+                      setFailed(settingsError(e));
+                    }}
+                  />
+                )}
+
                 {settings.lockedMinutes !== undefined && (
                   <LockedSection
                     minutes={settings.lockedMinutes}
@@ -583,6 +628,8 @@ export function NotesSettings({
                     save({ todayTemplate });
                   }}
                 />
+
+                <SnippetsSection />
 
                 <VersionsSection
                   keepVersions={settings.keepVersions}
@@ -672,6 +719,7 @@ export function NotesSettings({
                                 saveOwnName(color, name, event.currentTarget.value);
                               }}
                               onKeyDown={(event) => {
+                                if (endsComposition(event.nativeEvent)) return;
                                 if (event.key === "Enter") event.currentTarget.blur();
                               }}
                             />
@@ -727,6 +775,7 @@ export function NotesSettings({
                             saveName(color, event.currentTarget.value);
                           }}
                           onKeyDown={(event) => {
+                            if (endsComposition(event.nativeEvent)) return;
                             if (event.key === "Enter") {
                               event.preventDefault();
                               saveName(color, event.currentTarget.value);
@@ -783,6 +832,27 @@ export function NotesSettings({
                   />
                 )}
 
+                {PLATFORM === "windows" && settings.screenClipShortcut !== undefined && (
+                  <GlobalShortcutField
+                    title={t("settings.screenClipShortcut")}
+                    hint={t("settings.screenClipShortcutHint")}
+                    choices={SCREEN_CLIP_SHORTCUTS}
+                    value={settings.screenClipShortcut}
+                    state={settings.screenClipShortcutState}
+                    labelOf={screenClipShortcutLabel}
+                    onChoose={(choice) => {
+                      setScreenClipShortcut(choice)
+                        .then((view) => {
+                          applyShortcut(view);
+                          setFailed(null);
+                        })
+                        .catch((e: unknown) => {
+                          setFailed(settingsError(e));
+                        });
+                    }}
+                  />
+                )}
+
                 {settings.clipboardNoteShortcut !== undefined && (
                   <GlobalShortcutField
                     title={t("settings.clipboardNoteShortcut")}
@@ -793,6 +863,27 @@ export function NotesSettings({
                     labelOf={clipboardNoteShortcutLabel}
                     onChoose={(choice) => {
                       setClipboardNoteShortcut(choice)
+                        .then((view) => {
+                          applyShortcut(view);
+                          setFailed(null);
+                        })
+                        .catch((e: unknown) => {
+                          setFailed(settingsError(e));
+                        });
+                    }}
+                  />
+                )}
+
+                {settings.inboxShortcut !== undefined && (
+                  <GlobalShortcutField
+                    title={t("settings.inboxShortcut")}
+                    hint={t("settings.inboxShortcutHint")}
+                    choices={INBOX_SHORTCUTS}
+                    value={settings.inboxShortcut}
+                    state={settings.inboxShortcutState}
+                    labelOf={inboxShortcutLabel}
+                    onChoose={(choice) => {
+                      setInboxShortcut(choice)
                         .then((view) => {
                           applyShortcut(view);
                           setFailed(null);

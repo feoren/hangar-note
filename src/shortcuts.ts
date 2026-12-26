@@ -5,7 +5,9 @@
 // Ctrl+Shift+8 bullet list and Ctrl+Shift+9 checklist (as in Google Docs), Ctrl+Shift+H heading.
 // Ctrl+Shift+A opens the chat with an AI (ADR 0050).
 // Ctrl+K makes a link, as in every editor; CodeMirror binds it on no platform (its Ctrl+K on macOS
-// is the Control key, not Cmd). Escape closes the bar over a selection first (editorFormatBar.ts),
+// is the Control key, not Cmd). In the notes area it does so only with text selected, else it opens
+// the command search (ADR 0059), as in Slack, GitHub and Linear; Ctrl+Shift+P opens that always.
+// Escape closes the bar over a selection first (editorFormatBar.ts),
 // then leaves the editor, which hides the formatting bar. A sticky window with tabs (ADR 0043)
 // switches them with Ctrl+Tab and Ctrl+Shift+Tab; without tabs the keys stay the editor's.
 //
@@ -54,6 +56,18 @@
 // stay what they were, caught and without effect. On macOS Cmd+H hides the app, so replacing is
 // Option+Cmd+F there, and Cmd+G goes on as well.
 //
+// Ctrl+. folds or opens the section the cursor stands in (ADR 0063), as in Obsidian's outliners and
+// Workflowy; matched by the character, since the dot has another place on many layouts. The usual
+// Ctrl+Shift+[ cannot be typed on a German one. F11 switches the focus mode on and off: no part of
+// the app and no text field uses it, and programs know it as "only this". macOS shows the desktop
+// with F11, so there it is Shift+Cmd+F.
+//
+// The notes side by side (ADR 0071): F6 and Shift+F6 go to the next and the previous pane, as in
+// Hangar, in Windows and in every browser; Shift+F11 shows the focused note large and back, beside
+// F11 for the whole window. macOS keeps F11 for itself, so there it is Option+Cmd+Return, which
+// CodeMirror leaves free. On a row of the list Alt+click and Alt+Enter open the note beside:
+// Ctrl+click and Shift+click choose notes (ADR 0033).
+//
 // The app menu binds nothing itself: it names the notes area's keys, and beside them the editor's
 // own (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them).
 //
@@ -72,7 +86,13 @@
 // with it. Inside the quick search, Up and Down choose a row, Enter opens it and Escape closes the
 // search; none of them types a character.
 
-import type { ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut } from "./api";
+import type {
+  ClipboardNoteShortcut,
+  InboxShortcut,
+  NewNoteShortcut,
+  QuickSearchShortcut,
+  ScreenClipShortcut,
+} from "./api";
 import type { Direction } from "./cardLayout";
 import type { Translate } from "./i18n";
 
@@ -167,6 +187,98 @@ const PRINT: Chord = { shift: false, key: "P" };
 /** The chat with an AI in the open note (ADR 0050): Shift, so Ctrl+A still selects all. */
 const CHAT: Chord = { shift: true, key: "A" };
 
+/** Alt+F10 (Option+F10): from the text to the bar of a table's rows and columns (ADR 0060). */
+export function matchTableBarShortcut(event: KeyInfo): boolean {
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+  return key === "F10" && altKey && !ctrlKey && !metaKey && !shiftKey;
+}
+
+/** "Alt+F10" or "⌥F10", for the shortcuts dialog. */
+export function tableBarShortcutLabel(platform: Platform, t: Translate): string {
+  return platform === "mac" ? "⌥F10" : `${t("key.alt")}+F10`;
+}
+
+/** Ctrl+. (Cmd+.): fold or open the section at the cursor (ADR 0063). */
+export function matchFoldShortcut(event: KeyInfo, platform: Platform): boolean {
+  // With Shift too: that is how the French layout types the dot.
+  return commandKey(event, platform) && event.key === ".";
+}
+
+/** "Strg+." or "⌘.". */
+export function foldShortcutLabel(platform: Platform, t: Translate): string {
+  return chordLabel({ shift: false, key: "." }, platform, t);
+}
+
+const FOCUS_MAC: Chord = { shift: true, key: "F" };
+
+/**
+ * This key ends a composition (Japanese, Chinese) and means nothing else. WebKit tells the end of
+ * the composition first and only then the key, and nothing but the old code says so.
+ */
+export function endsComposition(event: Pick<KeyboardEvent, "isComposing" | "keyCode">): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  return event.isComposing || event.keyCode === 229;
+}
+
+/**
+ * Whether the key leaves a page (trash, archive, tasks and the like): an Escape nothing else used,
+ * and not the one that ends a composition in a field.
+ */
+export function leavesPage(
+  event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "isComposing" | "keyCode">,
+): boolean {
+  return event.key === "Escape" && !event.defaultPrevented && !endsComposition(event);
+}
+
+/** F11 (Shift+Cmd+F on macOS): the focus mode of the open note, on and off (ADR 0063). */
+export function matchFocusShortcut(event: KeyInfo, platform: Platform): boolean {
+  if (platform === "mac") return pressed(event, FOCUS_MAC, platform);
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+  return key === "F11" && !altKey && !ctrlKey && !metaKey && !shiftKey;
+}
+
+export function focusShortcutLabel(platform: Platform, t: Translate): string {
+  return platform === "mac" ? chordLabel(FOCUS_MAC, platform, t) : "F11";
+}
+
+export type PaneKey = "next" | "previous" | "large";
+
+/** What a key does with the notes side by side (ADR 0071), or `null`. */
+export function matchPaneShortcut(event: KeyInfo, platform: Platform): PaneKey | null {
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+  if (platform === "mac" && key === "Enter" && altKey && metaKey && !ctrlKey && !shiftKey) {
+    return "large";
+  }
+  if (altKey || ctrlKey || metaKey) return null;
+  if (key === "F6") return shiftKey ? "previous" : "next";
+  return platform !== "mac" && key === "F11" && shiftKey ? "large" : null;
+}
+
+export function paneShortcutLabel(key: PaneKey, platform: Platform, t: Translate): string {
+  if (key === "large") return platform === "mac" ? "⌥⌘↩" : `${t("key.shift")}+F11`;
+  if (key === "next") return "F6";
+  return platform === "mac" ? "⇧F6" : `${t("key.shift")}+F6`;
+}
+
+/** Alt+click on a note of the list opens it beside the others (ADR 0071). */
+export function isBesideClick(
+  event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
+): boolean {
+  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+}
+
+/** Alt+Enter on a note of the list does the same. */
+export function matchBesideShortcut(event: KeyInfo): boolean {
+  return event.key === "Enter" && isBesideClick(event);
+}
+
+/** "Alt+Klick" and "Alt+Eingabe", for the shortcuts dialog and the menu. */
+export function besideLabels(platform: Platform, t: Translate): { click: string; key: string } {
+  const alt = platform === "mac" ? "⌥" : `${t("key.alt")}+`;
+  const click = t("links.click");
+  return { click: `${alt}${click}`, key: platform === "mac" ? "⌥↩" : `${alt}${t("key.enter")}` };
+}
+
 /** Ctrl+Shift+A (Shift+Cmd+A on macOS): open or close the chat of the note. */
 export function matchChatShortcut(event: KeyInfo, platform: Platform): boolean {
   return pressed(event, CHAT, platform);
@@ -174,6 +286,59 @@ export function matchChatShortcut(event: KeyInfo, platform: Platform): boolean {
 
 export function chatShortcutLabel(platform: Platform, t: Translate): string {
   return chordLabel(CHAT, platform, t);
+}
+
+/**
+ * The command search (ADR 0059): Ctrl+K, which is also the link of selected text, and Ctrl+Shift+P
+ * (as in VS Code), which nothing else uses.
+ */
+const PALETTE_OR_LINK: Chord = { shift: false, key: "K" };
+const PALETTE: Chord = { shift: true, key: "P" };
+
+/**
+ * The key that opens the command search, or `null`: "always", or "unlessLink" where a text that
+ * can become a link has it first.
+ */
+export function matchPaletteShortcut(
+  event: KeyInfo,
+  platform: Platform,
+): "always" | "unlessLink" | null {
+  if (pressed(event, PALETTE, platform)) return "always";
+  return pressed(event, PALETTE_OR_LINK, platform) ? "unlessLink" : null;
+}
+
+/** "Strg+K" and "Strg+Umschalt+P", or "⌘K" and "⇧⌘P". */
+export function paletteShortcutLabels(
+  platform: Platform,
+  t: Translate,
+): { short: string; always: string } {
+  return {
+    short: chordLabel(PALETTE_OR_LINK, platform, t),
+    always: chordLabel(PALETTE, platform, t),
+  };
+}
+
+export type PaletteKey = "up" | "down" | "first" | "last" | "run" | "close";
+
+/** The keys inside the command search; every other one is for its field. */
+export function matchPaletteKey(event: KeyInfo): PaletteKey | null {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return null;
+  switch (event.key) {
+    case "ArrowUp":
+      return "up";
+    case "ArrowDown":
+      return "down";
+    case "Home":
+      return "first";
+    case "End":
+      return "last";
+    case "Enter":
+      return "run";
+    case "Escape":
+      return "close";
+    default:
+      return null;
+  }
 }
 
 /** What the search in a note (editorFind.ts) does on a key. */
@@ -303,6 +468,18 @@ export function matchFollowLinkShortcut(event: KeyInfo): boolean {
   return (
     event.key === "Enter" && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
   );
+}
+
+/** Alt+Shift+Enter shows the preview of the link at the cursor or with the focus (ADR 0069). */
+export function matchPreviewLinkShortcut(event: KeyInfo): boolean {
+  return (
+    event.key === "Enter" && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey
+  );
+}
+
+/** "Alt+Umschalt+Eingabe" or "⌥⇧↩", for the keys dialog. */
+export function previewLinkShortcutLabel(platform: Platform, t: Translate): string {
+  return platform === "mac" ? "⌥⇧↩" : `${t("key.alt")}+${t("key.shift")}+${t("key.enter")}`;
 }
 
 /** "Klick" and "Alt+Eingabe" or "⌥↩", for the keys dialog. */
@@ -482,6 +659,51 @@ export function arrowDirection(event: KeyInfo): Direction | null {
   return ARROWS[event.key] ?? null;
 }
 
+export type CalendarKey =
+  | { kind: "days"; days: number }
+  | { kind: "month"; step: 1 | -1 }
+  | { kind: "weekStart" }
+  | { kind: "weekEnd" };
+
+const DAY_STEPS: Readonly<Partial<Record<string, number>>> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  ArrowUp: -7,
+  ArrowDown: 7,
+};
+
+/** A key on a day of the calendar (ADR 0062): the day or month the choice moves to, or `null`. */
+export function matchCalendarKey(event: KeyInfo): CalendarKey | null {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  const days = DAY_STEPS[event.key];
+  if (days !== undefined) return { kind: "days", days };
+  if (event.key === "PageUp") return { kind: "month", step: -1 };
+  if (event.key === "PageDown") return { kind: "month", step: 1 };
+  if (event.key === "Home") return { kind: "weekStart" };
+  return event.key === "End" ? { kind: "weekEnd" } : null;
+}
+
+/** Space on a task of the calendar picks it up to move it. */
+export function matchPickUpKey(event: KeyInfo): boolean {
+  return event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+}
+
+export type CarryKey =
+  { kind: "days"; days: number } | { kind: "drop" } | { kind: "cancel" } | { kind: "leave" };
+
+/**
+ * A key while a task is held on the calendar: move it, drop it (Enter, Space), cancel (Escape) or
+ * leave it behind (Tab, which still moves the focus); `null` for any other.
+ */
+export function matchCarryKey(event: KeyInfo): CarryKey | null {
+  if (event.key === "Escape") return { kind: "cancel" };
+  if (event.key === "Tab") return { kind: "leave" };
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  if (event.key === "Enter" || event.key === " ") return { kind: "drop" };
+  const days = DAY_STEPS[event.key];
+  return days === undefined ? null : { kind: "days", days };
+}
+
 export type SelectionKey =
   "extendUp" | "extendDown" | "extendLeft" | "extendRight" | "toggle" | "all" | "clear";
 
@@ -638,6 +860,9 @@ export const CLIPBOARD_NOTE_SHORTCUTS: readonly ClipboardNoteShortcut[] = [
   "off",
 ];
 
+/** The choices of the inbox note's combination (ADR 0068), in the order the settings offer them. */
+export const INBOX_SHORTCUTS: readonly InboxShortcut[] = ["win-alt-i", "win-shift-alt-i", "off"];
+
 /** "Win+Alt+F" and its forms, `null` for off. */
 export function quickSearchShortcutLabel(
   choice: QuickSearchShortcut,
@@ -656,6 +881,32 @@ export function clipboardNoteShortcutLabel(
 ): string | null {
   if (choice === "off") return null;
   return globalLabel("V", choice === "win-shift-alt-v", platform, t);
+}
+
+/** The key of a note from a part of the screen (ADR 0066), Windows only. */
+export const SCREEN_CLIP_SHORTCUTS: readonly ScreenClipShortcut[] = [
+  "win-alt-s",
+  "win-shift-alt-s",
+  "off",
+];
+
+export function screenClipShortcutLabel(
+  choice: ScreenClipShortcut,
+  platform: Platform,
+  t: Translate,
+): string | null {
+  if (choice === "off") return null;
+  return globalLabel("S", choice === "win-shift-alt-s", platform, t);
+}
+
+/** "Win+Alt+I" and its forms, `null` for off. */
+export function inboxShortcutLabel(
+  choice: InboxShortcut,
+  platform: Platform,
+  t: Translate,
+): string | null {
+  if (choice === "off") return null;
+  return globalLabel("I", choice === "win-shift-alt-i", platform, t);
 }
 
 export type SearchKey = "up" | "down" | "open" | "close";
@@ -895,4 +1146,15 @@ export function dictationKeyName(key: DictationKey, t: Translate, inline = false
   if (key === "ctrlShiftSpace")
     return `${t("key.ctrl")}+${t("key.shift")}+${t("dictation.keySpace")}`;
   return FUNCTION_KEYS[key] ?? key;
+}
+
+/**
+ * Undo and redo outside a text field, where the editor cannot hear them: on the task board
+ * (ADR 0077). Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd on macOS).
+ */
+export function matchHistoryKey(event: KeyInfo, platform: Platform): "undo" | "redo" | null {
+  if (pressed(event, { shift: false, key: "Z" }, platform)) return "undo";
+  if (pressed(event, { shift: true, key: "Z" }, platform)) return "redo";
+  if (platform !== "mac" && pressed(event, { shift: false, key: "Y" }, platform)) return "redo";
+  return null;
 }

@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ENDED_BEFORE } from "./compositionTesting";
 import { openHub } from "./api";
 import type { EditorOptions, NoteEditor } from "./editor";
 import { createTranslator, I18nContext } from "./i18n";
@@ -269,6 +270,37 @@ afterEach(() => {
 });
 
 describe("a shared note on the desktop", () => {
+  it("rests like a private one and still says that it is shared (ADR 0064)", async () => {
+    await render();
+    const note = container.querySelector(".note");
+    expect(note?.classList.contains("calm")).toBe(true);
+    expect(container.querySelector(".shared-badge")?.textContent).toBe(t("sharedNotes.group"));
+    act(() => {
+      document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));
+    });
+    expect(note?.classList.contains("calm")).toBe(false);
+  });
+
+  it("says that text is not saved for as long as it is not, also under the pointer", async () => {
+    await render();
+    api.save.mockReturnValue(new Promise(() => undefined));
+    vi.useFakeTimers();
+    try {
+      await type("Plan\nsecond");
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      const mark = () => container.querySelector(".note-head [role=status]")?.textContent;
+      expect(mark()).toBe(t("notes.unsaved"));
+      act(() => {
+        document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));
+      });
+      expect(mark()).toBe(t("notes.unsaved"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows its text while its vault is open and saves against the version it read", async () => {
     await render();
     expect(api.windowReady).toHaveBeenCalled();
@@ -355,6 +387,21 @@ describe("a shared note on the desktop", () => {
     api.save.mockResolvedValue({ outcome: "saved", version: V2 });
     await request("close");
     expect(api.close).toHaveBeenCalled();
+  });
+
+  it("stays on a second close that came before the warning was seen", async () => {
+    await render();
+    await type("Plan\nunsaved");
+    api.save.mockRejectedValue("disk-full");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await request("close");
+    now.mockReturnValue(1_000_300);
+    await request("close");
+    expect(api.close).not.toHaveBeenCalled();
+    now.mockReturnValue(1_002_000);
+    await request("close");
+    expect(api.close).toHaveBeenCalled();
+    now.mockRestore();
   });
 
   it("lets go of its text while the vault is locked and reads it again once it opens", async () => {
@@ -610,10 +657,13 @@ describe("a shared note and dictation", () => {
     await request("flush");
     await heard(words);
     expect(api.noteFlushed).toHaveBeenLastCalledWith(false);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     await request("close");
     expect(api.close).not.toHaveBeenCalled();
+    now.mockReturnValue(1_002_000);
     await request("close");
     expect(api.close).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 
   it("has its microphone button in the footer, where a narrow note has room for it", async () => {
@@ -711,21 +761,23 @@ describe("search in a shared sticky note", () => {
     expect(document.activeElement).toBe(query);
     expect(query.value).toBe("plan");
     expect(container.querySelector(".cm-find-count")?.textContent).toMatch(/^1 \S+ 2$/);
-    const escape = (isComposing: boolean) => {
+    const escape = (init: KeyboardEventInit) => {
       act(() => {
         query.dispatchEvent(
           new KeyboardEvent("keydown", {
             key: "Escape",
-            isComposing,
+            ...init,
             bubbles: true,
             cancelable: true,
           }),
         );
       });
     };
-    escape(true);
+    escape({ isComposing: true });
+    // WebKit tells the end of the composition before the key that ended it.
+    escape(ENDED_BEFORE);
     expect(container.querySelector(".cm-find")).not.toBeNull();
-    escape(false);
+    escape({});
     expect(container.querySelector(".cm-find")).toBeNull();
   });
 });

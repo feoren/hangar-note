@@ -509,3 +509,17 @@ fn a_placeholder_of_cloud_storage_is_named_and_never_read() {
         }]
     );
 }
+
+#[test]
+fn files_attached_to_exported_notes_do_not_become_notes() {
+    let dir = TempDir::new("import-attached");
+    let root = dir.path().join("vault");
+    let hash = "0123456789abcdef".repeat(2);
+    write(&root.join("note.md"), b"a note");
+    write(&root.join(format!("files/{hash}/readme.md")), b"attached");
+    write(&root.join("files/mine/own.md"), b"the person's own folder");
+    let service = service(&dir);
+    let preview = preview(&service, &NoteFolder::general(), &root, &never()).unwrap();
+    assert_eq!(preview.notes, 2);
+    assert_eq!(preview.other_files, 1);
+}

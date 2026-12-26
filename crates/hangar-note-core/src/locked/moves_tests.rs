@@ -24,6 +24,7 @@ use crate::reminders::{self, StateStore, STATE_FILE};
 use crate::service::{Editor, NoteKey, NotesService};
 use crate::sets::{SetNote, SetStore, SETS_FILE};
 use crate::test_support::{own_stores, TempDir};
+use crate::thumbs::{ThumbStore, THUMBS_DIR};
 
 const TITLE: &str = "Marker-Title-7f3a";
 const FILE: &str = "Marker-Title-7f3a.md";
@@ -34,6 +35,7 @@ const COLOR: NoteColor = NoteColor::Own([1, 2, 3]);
 struct AppPlaces {
     refuse: AtomicBool,
     asked: AtomicUsize,
+    titles: std::sync::Mutex<Vec<String>>,
 }
 
 impl Places for AppPlaces {
@@ -42,6 +44,11 @@ impl Places for AppPlaces {
         if self.refuse.load(Ordering::SeqCst) {
             return Err(std::io::Error::other("refused"));
         }
+        Ok(())
+    }
+
+    fn forget_title(&self, title: &str) -> std::io::Result<()> {
+        self.titles.lock().unwrap().push(title.to_owned());
         Ok(())
     }
 }
@@ -71,7 +78,8 @@ impl App {
             marks,
             templates,
         )
-        .with_history(HistoryStore::open(&data.join(HISTORY_DIR)));
+        .with_history(HistoryStore::open(&data.join(HISTORY_DIR)))
+        .with_thumbnails(ThumbStore::new(data.join(THUMBS_DIR)));
         let locked = LockedStore::new(&notes, &data, writable)
             .with_history(service.history_handle())
             .with_lock_wait(Duration::from_millis(50));
@@ -644,6 +652,45 @@ fn a_file_another_program_holds_is_tried_again() {
     w.assert_locked(&app);
 }
 
+/// A thumbnail left of an image that was taken out of the note before it was locked.
+fn left_thumbnail(w: &World, app: &App) -> PathBuf {
+    let dir = app.data.join(THUMBS_DIR);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("general~{}~{}.png", w.id, "ab".repeat(32)));
+    fs::write(&file, "x").unwrap();
+    file
+}
+
+#[test]
+fn locking_removes_a_thumbnail_that_was_left() {
+    let (w, app) = World::new("moves-thumbnail");
+    let file = left_thumbnail(&w, &app);
+    assert!(is_done(&app.lock(&w).unwrap()));
+    assert!(!file.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_held_thumbnail_is_tried_again() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let (w, app) = World::new("moves-thumbnail-held");
+    let file = left_thumbnail(&w, &app);
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&file)
+        .unwrap();
+    assert_eq!(app.lock(&w).unwrap().outcome, Outcome::NotFinished);
+    assert_eq!(
+        app.moves().resume(None).unwrap().moves[0].outcome,
+        Outcome::NotFinished
+    );
+    drop(held);
+    assert!(is_done(&app.moves().resume(None).unwrap().moves[0]));
+    assert!(!file.exists());
+    w.assert_locked(&app);
+}
+
 #[test]
 fn it_is_not_done_before_the_app_forgot_the_note_and_young_leftovers_are_gone() {
     let (w, app) = World::new("moves-places");
@@ -732,6 +779,19 @@ fn a_note_with_images_or_on_the_desktop_is_refused() {
     let text = format!("marker-body ![]({address})");
     app.service
         .write(Editor::Hub, &general, &w.id, &text, None)
+        .unwrap();
+    assert!(matches!(app.lock(&w), Err(MoveError::HasImages)));
+    // An attached file is as little encrypted as an image.
+    let file =
+        crate::attachments::add_bytes(app.service.store(), &general, "a.txt", b"marker").unwrap();
+    app.service
+        .write(
+            Editor::Hub,
+            &general,
+            &w.id,
+            &format!("marker-body [a.txt]({})", file.address),
+            None,
+        )
         .unwrap();
     assert!(matches!(app.lock(&w), Err(MoveError::HasImages)));
     assert!(app.locked_notes(&w).is_empty());
@@ -1544,6 +1604,7 @@ fn giving_a_move_up_says_what_stays() {
     );
     assert_eq!(w.journals(), 0);
     assert_eq!(app.versions(&w), 1);
+    assert_eq!(*app.places.titles.lock().unwrap(), [TITLE]);
 
     let (w, app) = crashed_before("plain-delete", "moves-give-up-early");
     let open = journal_files(&w).remove(0);
@@ -2140,4 +2201,27 @@ fn a_long_title_of_wide_characters_comes_back_whole() {
         assert_eq!(text, TEXT);
         assert!(app.locked_notes(&w).is_empty());
     }
+}
+
+#[test]
+fn locking_tells_the_title_to_forget_also_after_a_restart() {
+    let (w, app) = World::new("moves-title");
+    app.places.refuse.store(true, Ordering::SeqCst);
+    app.lock(&w).unwrap();
+    let again = App::open(w.dir.path());
+    again.moves().resume(None).unwrap();
+    assert_eq!(*again.places.titles.lock().unwrap(), [TITLE]);
+}
+
+#[test]
+fn locking_waits_while_a_note_is_split_or_merged() {
+    let (w, app) = World::new("moves-waits");
+    std::thread::scope(|scope| {
+        let held = app.service.restructure_guard();
+        let work = scope.spawn(|| app.lock(&w).map(drop));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!work.is_finished());
+        drop(held);
+        work.join().unwrap().unwrap();
+    });
 }

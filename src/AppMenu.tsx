@@ -24,6 +24,8 @@ import {
 export type AppMenuItem =
   | {
       type: "action";
+      /** Its name in the command search (paletteCommands.tsx); without one it is not in there. */
+      id?: string | undefined;
       label: string;
       /** Shown on the right, e.g. "Strg+N". */
       shortcut?: string | undefined;
@@ -31,6 +33,8 @@ export type AppMenuItem =
       /** A state with a check mark: one of several (`radio`) or a switch. */
       checked?: boolean | undefined;
       radio?: boolean | undefined;
+      /** A small picture before the name, where it says more than the name (the layouts). */
+      icon?: React.ReactNode;
       run: () => void;
     }
   | { type: "submenu"; label: string; items: AppMenuItem[] }
@@ -328,6 +332,11 @@ function MenuPanel({
               {checks && (
                 <span className="menu-check" aria-hidden="true">
                   {checked === true && <CheckIcon size={13} />}
+                </span>
+              )}
+              {item.type === "action" && item.icon !== undefined && (
+                <span className="menu-picture" aria-hidden="true">
+                  {item.icon}
                 </span>
               )}
               <span className="menu-label">{item.label}</span>

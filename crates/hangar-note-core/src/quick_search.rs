@@ -49,6 +49,9 @@ pub const SEARCH_HEIGHT: f64 = 440.0;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickHit {
+    /// The sign before its title (ADR 0079).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<&'static str>,
     /// The scope key, `general` for the private notes; handed back to open the note.
     pub folder_key: String,
     pub id: String,
@@ -94,8 +97,11 @@ fn row(
     updated_at: Option<u64>,
 ) -> QuickHit {
     let look = service.meta().get(&scope, &id);
-    let archived = service.marks().with(|marks| marks.is_archived(&scope, &id));
+    let (archived, symbol) = service
+        .marks()
+        .with(|marks| (marks.is_archived(&scope, &id), marks.symbol(&scope, &id)));
     QuickHit {
+        symbol,
         project: path.map(project_name),
         folder_key: scope,
         id,
@@ -113,6 +119,7 @@ fn row(
 /// A row of a shared note the shared store found.
 fn shared_row(hit: SharedHit) -> QuickHit {
     QuickHit {
+        symbol: None,
         folder_key: hit.folder_key,
         id: hit.id,
         title: hit.title,

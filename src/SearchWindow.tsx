@@ -32,8 +32,9 @@ import {
   type SearchView,
 } from "./quickSearch";
 import { FilterSuggestionList } from "./FilterSuggestions";
-import { matchSearchKey } from "./shortcuts";
+import { endsComposition, matchSearchKey } from "./shortcuts";
 import { useFilterSuggestions } from "./useFilterSuggestions";
+import { SymbolMark } from "./symbolIcons";
 
 /** The quick search knows no categories or projects (its window may only search): fixed words. */
 const NO_NAMES = { categories: [], projects: [] };
@@ -164,6 +165,7 @@ export function QuickSearch({ look }: { look: Look }) {
             setQuery(event.target.value);
           }}
           onKeyDown={(event) => {
+            if (endsComposition(event.nativeEvent)) return;
             if (suggestions.onKeyDown(event)) return;
             const key = matchSearchKey(event);
             if (key === null) return;
@@ -215,7 +217,10 @@ export function QuickSearch({ look }: { look: Look }) {
                   />
                   <span className="quick-search-text">
                     <span className="quick-search-line">
-                      <span className="quick-search-title">{hit.title}</span>
+                      <span className="quick-search-title">
+                        <SymbolMark symbol={hit.symbol} />
+                        {hit.title}
+                      </span>
                       <span className="quick-search-level">{levelText(hit, t)}</span>
                       {hit.archived && (
                         <span className="quick-search-desk" title={t("archive.mark")}>

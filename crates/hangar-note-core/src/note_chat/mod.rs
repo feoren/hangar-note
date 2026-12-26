@@ -6,6 +6,7 @@
 //! an ordinary edit in the window.
 
 pub mod answer;
+pub mod ask;
 pub mod check;
 pub mod prefs;
 pub mod prompt;
@@ -28,7 +29,7 @@ use crate::family::{installed_program, FamilyApp};
 use crate::fsio::lock;
 use crate::notes::MAX_NOTE_BYTES;
 use crate::to_hangar::chat::{
-    ChatError, ChatModel, ChatProvider, Effort, Failure, RunEnd, MAX_WAIT_MS,
+    ChatError, ChatModel, ChatModels, ChatProvider, Effort, Failure, Message, RunEnd, MAX_WAIT_MS,
 };
 use crate::to_hangar::client::HangarClient;
 
@@ -189,6 +190,8 @@ struct Run {
     read: Zeroizing<String>,
     part: Zeroizing<String>,
     failures: u32,
+    /// A question over all notes (`ask`): its answer is plain text and proposes nothing.
+    ask: Option<ask::Asked>,
 }
 
 #[derive(Default)]
@@ -205,12 +208,38 @@ struct Window {
     /// That consent, given: it holds for the next start only and is kept for good once that start
     /// went out, so one stopped in between leaves nothing behind.
     agreed: Option<String>,
+    /// What the questions over all notes of this window hold (`ask`).
+    ask: ask::State,
 }
 
 impl Window {
     fn wanted(&self, epoch: u64, mark: u64) -> bool {
         self.epoch == epoch && self.latest == mark && mark > self.dead
     }
+}
+
+/// A model that may be sent to now.
+struct Admitted {
+    client: HangarClient,
+    model: ChatModel,
+    /// Agreed to for this start: kept once it went out.
+    new_consent: Option<String>,
+}
+
+/// The model `id` of the list, if it still goes to `target`.
+fn found(list: &mut ChatModels, id: &str, target: &str) -> Result<ChatModel, StartView> {
+    let Some(at) = list.models.iter().position(|model| model.id == id) else {
+        return Err(if list.complete {
+            StartView::ModelGone
+        } else {
+            StartView::Busy { retry_ms: None }
+        });
+    };
+    // What the window showed is what the person decided about.
+    if list.models[at].target != target {
+        return Err(StartView::ModelChanged);
+    }
+    Ok(list.models.swap_remove(at))
 }
 
 /// A run that is over for its window and still has to be ended at Hangar.
@@ -406,19 +435,9 @@ impl NoteChat {
         source: &Source,
         ask: &Ask,
     ) -> StartView {
-        let (before, agreed) = {
-            let mut windows = lock(&self.windows);
-            let state = windows.entry(window.to_owned()).or_default();
-            if ticket != state.epoch || mark < state.latest || mark <= state.dead {
-                return StartView::Cancelled;
-            }
-            state.latest = mark;
-            state.consent = None;
-            (state.run.take(), state.agreed.take())
+        let Ok(agreed) = self.begin(window, ticket, mark) else {
+            return StartView::Cancelled;
         };
-        if let Some(before) = before {
-            self.end(Ended(before.run));
-        }
         let base = editor_text(&source.saved);
         if *base != *editor_text(&ask.text) {
             return StartView::Changed;
@@ -445,54 +464,18 @@ impl NoteChat {
                 let (from, to) = (byte_at(&base, from)?, byte_at(&base, to)?);
                 (from < to).then_some((from, to))
             });
-        let client = match self.client() {
-            Ok(client) => client,
-            Err(error) => return self.start_failure(error),
+        let admitted = match self.admit(
+            window,
+            ticket,
+            mark,
+            agreed,
+            &ask.model,
+            &ask.target,
+            source.shared,
+        ) {
+            Ok(admitted) => admitted,
+            Err(view) => return view,
         };
-        let list = match client.chat_models() {
-            Ok(list) => list,
-            // Nothing of the question went out: only `chat/start` can be unconfirmed.
-            Err(error @ ChatError::NotDelivered) => {
-                return StartView::Unavailable {
-                    reason: self.unavailable(error),
-                }
-            }
-            Err(error) => return self.start_failure(error),
-        };
-        let Some(model) = list.models.iter().find(|model| model.id == ask.model) else {
-            return if list.complete {
-                StartView::ModelGone
-            } else {
-                StartView::Busy { retry_ms: None }
-            };
-        };
-        // What the window showed is what the person decided about.
-        if model.target != ask.target {
-            return StartView::ModelChanged;
-        }
-        if source.shared && !model.stays_here() {
-            return StartView::LocalOnly;
-        }
-        let key = model.consent_key();
-        let new_consent = key.clone().filter(|key| agreed.as_ref() == Some(key));
-        if let Some(key) = key {
-            if new_consent.is_none() && !self.prefs.read().consents.contains(&key) {
-                let mut windows = lock(&self.windows);
-                let Some(state) = windows
-                    .get_mut(window)
-                    .filter(|state| state.wanted(ticket, mark))
-                else {
-                    return StartView::Cancelled;
-                };
-                state.consent = Some(key.clone());
-                return StartView::Consent {
-                    key,
-                    source: model.source.clone(),
-                    network: model.network,
-                };
-            }
-        }
-        let effort = ask.effort.filter(|level| model.efforts.contains(level));
         // Without randomness for the marks around the note, nothing is sent.
         let Ok(messages) = prompt::build(read, selection, question, &ask.history) else {
             return StartView::Unavailable {
@@ -503,21 +486,130 @@ impl NoteChat {
             Some((from, to)) => base[from..to].to_owned(),
             None => read.to_string(),
         });
-        let read = read.clone();
-        let wanted = || {
-            lock(&self.windows)
-                .get(window)
-                .is_some_and(|state| state.wanted(ticket, mark))
+        let run = Run {
+            mark,
+            run: String::new(),
+            cursor: None,
+            answer: Zeroizing::default(),
+            read: read.clone(),
+            base,
+            selection,
+            part,
+            failures: 0,
+            ask: None,
         };
+        self.launch(window, ticket, admitted, ask.effort, &messages, run)
+    }
+
+    /// Takes over the window for a start with `mark`: a run before it ends. Answers the consent
+    /// the person gave for this start; `Err`: the start is over already.
+    fn begin(&self, window: &str, ticket: u64, mark: u64) -> Result<Option<String>, ()> {
+        let (before, agreed) = {
+            let mut windows = lock(&self.windows);
+            let state = windows.entry(window.to_owned()).or_default();
+            if ticket != state.epoch || mark < state.latest || mark <= state.dead {
+                return Err(());
+            }
+            state.latest = mark;
+            state.consent = None;
+            (state.run.take(), state.agreed.take())
+        };
+        if let Some(before) = before {
+            self.end(Ended(before.run));
+        }
+        Ok(agreed)
+    }
+
+    /// Whether the start with `mark` may still send.
+    fn wanted(&self, window: &str, ticket: u64, mark: u64) -> bool {
+        lock(&self.windows)
+            .get(window)
+            .is_some_and(|state| state.wanted(ticket, mark))
+    }
+
+    /// The model list, read now.
+    fn listed(&self, client: &HangarClient) -> Result<ChatModels, StartView> {
+        match client.chat_models() {
+            Ok(list) => Ok(list),
+            // Nothing of the question went out: only `chat/start` can be unconfirmed.
+            Err(error @ ChatError::NotDelivered) => Err(StartView::Unavailable {
+                reason: self.unavailable(error),
+            }),
+            Err(error) => Err(self.start_failure(error)),
+        }
+    }
+
+    /// Whether a text may go to the model `id` at `target`, by the list read now: there, going
+    /// where the window showed, and agreed to if it leaves this computer.
+    #[allow(clippy::too_many_arguments)]
+    fn admit(
+        &self,
+        window: &str,
+        ticket: u64,
+        mark: u64,
+        agreed: Option<String>,
+        id: &str,
+        target: &str,
+        shared: bool,
+    ) -> Result<Admitted, StartView> {
+        let client = self.client().map_err(|error| self.start_failure(error))?;
+        let mut list = self.listed(&client)?;
+        let model = found(&mut list, id, target)?;
+        if shared && !model.stays_here() {
+            return Err(StartView::LocalOnly);
+        }
+        let key = model.consent_key();
+        let new_consent = key.clone().filter(|key| agreed.as_ref() == Some(key));
+        if let Some(key) = key {
+            if new_consent.is_none() && !self.prefs.read().consents.contains(&key) {
+                let mut windows = lock(&self.windows);
+                let Some(state) = windows
+                    .get_mut(window)
+                    .filter(|state| state.wanted(ticket, mark))
+                else {
+                    return Err(StartView::Cancelled);
+                };
+                state.consent = Some(key.clone());
+                return Err(StartView::Consent {
+                    key,
+                    source: model.source.clone(),
+                    network: model.network,
+                });
+            }
+        }
+        Ok(Admitted {
+            client,
+            model,
+            new_consent,
+        })
+    }
+
+    /// Sends `messages` and enters the run for the window.
+    fn launch(
+        &self,
+        window: &str,
+        ticket: u64,
+        admitted: Admitted,
+        chosen: Option<Effort>,
+        messages: &[Message],
+        mut run: Run,
+    ) -> StartView {
+        let Admitted {
+            client,
+            model,
+            new_consent,
+        } = admitted;
+        let mark = run.mark;
+        let effort = chosen.filter(|level| model.efforts.contains(level));
         // Stopped while the list was read: the note does not leave.
-        if !wanted() {
+        if !self.wanted(window, ticket, mark) {
             return StartView::Cancelled;
         }
-        let run = match client.chat_start(&model.id, &model.target, effort, &messages) {
+        run.run = match client.chat_start(&model.id, &model.target, effort, messages) {
             Ok(run) => run,
             Err(error) => return self.start_failure(error),
         };
-        let level = match (effort, ask.effort) {
+        let level = match (effort, chosen) {
             (Some(sent), _) => Level::Set(sent),
             // A model without levels, or with others now, says nothing about what is wanted.
             (None, None) if !model.efforts.is_empty() => Level::Forget,
@@ -532,20 +624,10 @@ impl NoteChat {
             .filter(|state| state.wanted(ticket, mark))
         else {
             drop(windows);
-            self.end(Ended(run));
+            self.end(Ended(run.run));
             return StartView::Cancelled;
         };
-        state.run = Some(Run {
-            mark,
-            run,
-            cursor: None,
-            answer: Zeroizing::default(),
-            base,
-            selection,
-            read,
-            part,
-            failures: 0,
-        });
+        state.run = Some(run);
         drop(windows);
         if let Some(Err(error)) = new_consent.map(|key| self.prefs.consent(&key)) {
             eprintln!("hangar-note: chat consent not saved: {error}");
@@ -609,6 +691,7 @@ impl NoteChat {
                 selection: state.selection,
                 read: state.read.clone(),
                 part: state.part.clone(),
+                plain: state.ask.is_some(),
                 end,
             }
         };
@@ -624,7 +707,10 @@ impl NoteChat {
             return NextView::Gone;
         }
         if taken.end.is_some() {
-            *slot = None;
+            let ended = slot.take().and_then(|run| run.ask);
+            if let (Some(asked), Some(state)) = (ended, windows.get_mut(window)) {
+                state.ask.remember(asked, &view);
+            }
         }
         view
     }
@@ -655,6 +741,7 @@ impl NoteChat {
         state.dead = 0;
         state.consent = None;
         state.agreed = None;
+        state.ask = ask::State::default();
         state.run.take().map(|run| Ended(run.run))
     }
 
@@ -682,12 +769,18 @@ struct Taken {
     selection: Option<(usize, usize)>,
     read: Zeroizing<String>,
     part: Zeroizing<String>,
+    /// Text only: nothing is read as a proposal.
+    plain: bool,
     end: Option<RunEnd>,
 }
 
 impl Taken {
     fn view(&self) -> NextView {
-        let answer = answer::read(&self.answer, self.end.is_some(), &self.read, &self.part);
+        let answer = if self.plain {
+            answer::plain(&self.answer, self.end.is_some())
+        } else {
+            answer::read(&self.answer, self.end.is_some(), &self.read, &self.part)
+        };
         let block = answer.block.as_ref();
         let Some(end) = self.end else {
             let text = block.and_then(|block| {

@@ -43,6 +43,8 @@ export interface TaskGroup {
   updatedAt: number | null;
   color: NoteColor;
   onDesktop: boolean;
+  /** The sign before the title (ADR 0079). */
+  symbol?: string | undefined;
   tasks: TaskItem[];
 }
 
@@ -65,6 +67,7 @@ export function readyFrom(answer: OpenTasks): TasksLoad {
       updatedAt: note.updatedAt,
       color: note.color,
       onDesktop: note.onDesktop,
+      symbol: note.symbol,
       tasks: note.tasks.map((task) => ({
         line: task.line,
         text: task.text,

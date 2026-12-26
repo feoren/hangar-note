@@ -25,7 +25,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::fsio::{
     lock, lock_path_beside, read_capped, take_lock, try_set_aside, write_atomic, StorageCode,
 };
-use crate::hotkey::{ClipboardNoteShortcut, NewNoteShortcut, QuickSearchShortcut};
+use crate::hotkey::{
+    ClipboardNoteShortcut, InboxShortcut, NewNoteShortcut, QuickSearchShortcut, ScreenClipShortcut,
+};
 use crate::locked::IdleLimit;
 use crate::meta::NoteColor;
 use crate::palette::{self, OwnColor, Palette, PaletteRead};
@@ -196,6 +198,27 @@ impl<'de> Deserialize<'de> for CardMode {
     }
 }
 
+/// What the notes list is sorted by (ADR 0061). A value this version does not know reads as
+/// [`ListSort::Changed`], so it never throws away the other settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ListSort {
+    /// The last change first.
+    #[default]
+    Changed,
+    Title,
+}
+
+impl<'de> Deserialize<'de> for ListSort {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("title") => Self::Title,
+            _ => Self::Changed,
+        })
+    }
+}
+
 /// Where a sticky note opens (ADR 0043). A value this version does not know reads as
 /// [`StickyOpen::Window`], so it never throws away the other settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -226,6 +249,28 @@ impl<'de> Deserialize<'de> for NoteTint {
         Ok(match value.as_str() {
             Some("full") => Self::Full,
             _ => Self::Calm,
+        })
+    }
+}
+
+/// The room the notes list and the sidebar give their entries (ADR 0081). An unknown value reads
+/// as [`Density::Normal`], so it never throws away the other settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    Compact,
+    #[default]
+    Normal,
+    Airy,
+}
+
+impl<'de> Deserialize<'de> for Density {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("compact") => Self::Compact,
+            Some("airy") => Self::Airy,
+            _ => Self::Normal,
         })
     }
 }
@@ -386,6 +431,15 @@ pub struct Settings {
     /// through `set_clipboard_note_shortcut`, kept by [`SettingsStore::set`].
     #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
     pub clipboard_note_shortcut: ClipboardNoteShortcut,
+    /// The key combination of a part of the screen as a note (ADR 0066), stored through
+    /// `set_screen_clip_shortcut`, kept by [`SettingsStore::set`]; off unless chosen, an unknown
+    /// value reads as off.
+    #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
+    pub screen_clip_shortcut: ScreenClipShortcut,
+    /// The key combination that appends the clipboard to the inbox (ADR 0068), off by default.
+    /// Changed only through `set_inbox_shortcut`, kept by [`SettingsStore::set`].
+    #[serde(default, deserialize_with = "crate::hotkey::tolerant_choice")]
+    pub inbox_shortcut: InboxShortcut,
     /// The app looks for updates by itself, once a day (ADR 0014); on by default, and a file
     /// without the field or with a value that is no switch gives on. Changed only through
     /// `set_update_checks`, kept by [`SettingsStore::set`].
@@ -410,6 +464,10 @@ pub struct Settings {
     /// `set_card_mode`, kept by [`SettingsStore::set`].
     #[serde(default)]
     pub card_mode: CardMode,
+    /// What the notes list is sorted by (ADR 0061). Changed only through `set_list_sort`, kept by
+    /// [`SettingsStore::set`].
+    #[serde(default)]
+    pub list_sort: ListSort,
     /// Where a sticky note opens; set by the settings page like the color of new notes. An older
     /// build drops it when it writes the file, and the default applies.
     #[serde(default)]
@@ -421,10 +479,18 @@ pub struct Settings {
         deserialize_with = "tolerant_list_lines"
     )]
     pub list_lines: u8,
+    /// Whether the list shows a small picture of a note's first image (ADR 0080). An older build
+    /// drops it when it writes the file, and the default applies.
+    #[serde(default = "open_by_default", deserialize_with = "tolerant_on")]
+    pub list_pictures: bool,
     /// How much of an open note shows its color; set by the settings page. An older build drops it
     /// when it writes the file, and the default applies.
     #[serde(default)]
     pub note_tint: NoteTint,
+    /// The spacing of list and sidebar; set by the settings page. An older build drops it when it
+    /// writes the file, and the default applies.
+    #[serde(default)]
+    pub density: Density,
     /// The font of the notes' text; set by the settings page like the color of new notes. An
     /// older build drops it when it writes the file, and the default applies.
     #[serde(default)]
@@ -437,6 +503,13 @@ pub struct Settings {
     /// it writes the file, and the defaults apply.
     #[serde(default = "open_by_default", deserialize_with = "tolerant_on")]
     pub reminders: bool,
+    /// Words that name another note are offered as links (ADR 0076).
+    #[serde(default = "open_by_default")]
+    pub link_hints: bool,
+    /// Titles the person said not to offer. Changed only through `ignore_link_title` and
+    /// `reset_ignored_links`, kept by [`SettingsStore::set`].
+    #[serde(default)]
+    pub ignored_link_titles: Vec<String>,
     /// When a task without a time reminds, `HH:MM`.
     #[serde(
         default = "default_reminder_time",
@@ -451,6 +524,11 @@ pub struct Settings {
         deserialize_with = "tolerant_locked_minutes"
     )]
     pub locked_minutes: u64,
+    /// The introduction still waits (ADR 0064): on only for a person who never used the app here
+    /// ([`SettingsStore::open`]). A file without the field, or with a value that is no switch, is
+    /// one of earlier use, so it reads as off. A window can end it, never bring it back.
+    #[serde(default, deserialize_with = "tolerant_off")]
+    pub intro: bool,
 }
 
 pub const REMINDER_TIME_DEFAULT: &str = "09:00";
@@ -476,6 +554,9 @@ fn tolerant_reminder_time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
         .map_or_else(default_reminder_time, str::to_owned))
 }
 
+const MAX_IGNORED_TITLES: usize = 500;
+const MAX_IGNORED_TITLE_CHARS: usize = 200;
+
 fn default_locked_minutes() -> u64 {
     IdleLimit::default().minutes()
 }
@@ -495,6 +576,12 @@ fn tolerant_on<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Er
     Ok(serde_json::Value::deserialize(deserializer)?
         .as_bool()
         .unwrap_or(true))
+}
+
+/// A switch that is off unless the file says `true`, as `tolerant_on` the other way round.
+fn tolerant_off<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
 }
 
 /// Whole seconds since the epoch, or `None` for anything else.
@@ -571,19 +658,27 @@ impl Default for Settings {
             new_note_shortcut: NewNoteShortcut::default(),
             quick_search_shortcut: QuickSearchShortcut::default(),
             clipboard_note_shortcut: ClipboardNoteShortcut::default(),
+            screen_clip_shortcut: ScreenClipShortcut::default(),
+            inbox_shortcut: InboxShortcut::default(),
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::Blank,
             keep_versions: true,
             card_mode: CardMode::default(),
+            list_sort: ListSort::default(),
             open_stickies: StickyOpen::default(),
             list_lines: LIST_LINES_DEFAULT,
+            list_pictures: true,
             note_tint: NoteTint::default(),
+            density: Density::default(),
             note_font: NoteFont::default(),
             text_size: TEXT_SIZE_DEFAULT,
+            link_hints: true,
+            ignored_link_titles: Vec::new(),
             reminders: true,
             reminder_time: default_reminder_time(),
             locked_minutes: default_locked_minutes(),
+            intro: false,
         }
     }
 }
@@ -601,6 +696,41 @@ struct SettingsFile {
         skip_serializing_if = "Option::is_none"
     )]
     new_note_shade: Option<String>,
+    /// What another build keeps in the file and this one does not know: read and written back.
+    #[serde(flatten)]
+    rest: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Fields that are not carried along: the removed native app's (ADR 0010), and the own colors,
+/// which live in `colors.json`.
+const NOT_KEPT: [&str; 2] = ["stickyLineNumbers", "ownColors"];
+
+/// The files of the data folder that only use of the app leaves behind. `install.json` and
+/// `endpoint.json` are not among them: the very first start writes them itself. Nor are files that
+/// say nothing new: `image-text.json` is a cache that can fill from Hangar's notes, and
+/// `locked-seen.json`, `lock-slots.json` and `program-names.json` only come beside one of these.
+const SIGNS_OF_USE: [&str; 12] = [
+    crate::meta::META_FILE,
+    palette::PALETTE_FILE,
+    crate::categories::CATEGORIES_FILE,
+    crate::marks::MARKS_FILE,
+    crate::templates::TEMPLATES_FILE,
+    crate::sets::SETS_FILE,
+    crate::saved_searches::SEARCHES_FILE,
+    crate::reminders::STATE_FILE,
+    crate::locked::DESK_FILE,
+    crate::locked::known::KNOWN_FILE,
+    crate::note_chat::prefs::PREFS_FILE,
+    crate::dictation::prefs::PREFS_FILE,
+];
+
+/// Whether nobody used the app with this data folder yet: neither settings nor any other trace of
+/// use. A file that cannot be looked at counts as a trace, so a doubt never shows the
+/// introduction. Notes written elsewhere (Hangar's folder) are the notes area's to look at.
+fn never_used(dir: &Path) -> bool {
+    std::iter::once(SETTINGS_FILE)
+        .chain(SIGNS_OF_USE)
+        .all(|name| matches!(dir.join(name).try_exists(), Ok(false)))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -801,6 +931,24 @@ fn read_valid(path: &Path) -> Option<Settings> {
     }
 }
 
+/// The fields of the stored file this build does not know; none for a file that is not readable or
+/// of another version, which is written over as a whole.
+fn unknown_fields(path: &Path) -> serde_json::Map<String, serde_json::Value> {
+    let Ok(Some(bytes)) = read_capped(path, MAX_SETTINGS_BYTES) else {
+        return serde_json::Map::new();
+    };
+    match parse_file(&bytes) {
+        Ok(file) if file.version == SETTINGS_VERSION => {
+            let mut rest = file.rest;
+            rest.retain(|name, _| !NOT_KEPT.contains(&name.as_str()));
+            rest
+        }
+        _ => serde_json::Map::new(),
+    }
+}
+
+/// Writes `settings` over the file, with the fields it holds that this build does not know. The
+/// caller holds the file's lock.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     validate(settings)?;
     let (base, shade) = settings.new_note_color.stored();
@@ -808,16 +956,25 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     stored.new_note_color = base;
     stored.color_names.retain(|color, _| color.is_classic());
     stored.own_colors.clear();
-    let file = SettingsFile {
+    let mut file = SettingsFile {
         version: SETTINGS_VERSION,
         settings: stored,
         new_note_shade: shade,
+        rest: unknown_fields(path),
     };
     let io_error = |source| SettingsError::Io {
         path: path.to_path_buf(),
         source,
     };
-    let bytes = serde_json::to_vec_pretty(&file).map_err(|e| io_error(io::Error::other(e)))?;
+    let encode = |file: &SettingsFile| {
+        serde_json::to_vec_pretty(file).map_err(|e| io_error(io::Error::other(e)))
+    };
+    let mut bytes = encode(&file)?;
+    // A file over the limit would not be read again: the known settings come first.
+    if bytes.len() > MAX_SETTINGS_BYTES {
+        file.rest.clear();
+        bytes = encode(&file)?;
+    }
     write_atomic(path, &bytes).map_err(io_error)
 }
 
@@ -842,10 +999,14 @@ struct UnsavedSize {
 }
 
 impl SettingsStore {
+    /// In a data folder nobody used yet the introduction waits (ADR 0064); only memory says so
+    /// until something is saved, so a start alone writes nothing.
     pub fn open(dir: &Path) -> Self {
         let path = dir.join(SETTINGS_FILE);
         let lock_path = lock_path_beside(&path);
-        let current = Mutex::new(load_all(&path));
+        let mut settings = load_all(&path);
+        settings.intro |= never_used(dir);
+        let current = Mutex::new(settings);
         Self {
             path,
             lock_path,
@@ -861,10 +1022,10 @@ impl SettingsStore {
     /// Everything but what the notes area changes through its own commands
     /// ([`Settings::hub_on_top`], [`Settings::sidebar_open`], [`Settings::sidebar_width`],
     /// [`Settings::list_width`], [`Settings::last_project`], [`Settings::new_note_shortcut`],
-    /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`],
+    /// [`Settings::quick_search_shortcut`], [`Settings::clipboard_note_shortcut`], [`Settings::screen_clip_shortcut`],
     /// [`Settings::update_checks`], [`Settings::last_update_check`], [`Settings::keep_versions`],
-    /// [`Settings::card_mode`], [`Settings::locked_minutes`]): those keep their stored values, since the settings page sends its
-    /// settings without them.
+    /// [`Settings::card_mode`], [`Settings::list_sort`], [`Settings::locked_minutes`]): those keep their stored values, since the settings page sends its
+    /// settings without them. [`Settings::intro`] can only be ended here.
     /// The fields are named one by one, so a new field has to be sorted to one side or the other.
     pub fn set(&self, settings: Settings) -> Result<Settings, SettingsError> {
         let Settings {
@@ -885,19 +1046,27 @@ impl SettingsStore {
             new_note_shortcut: _,
             quick_search_shortcut: _,
             clipboard_note_shortcut: _,
+            screen_clip_shortcut: _,
+            inbox_shortcut: _,
             update_checks: _,
             last_update_check: _,
             today_template,
             keep_versions: _,
             card_mode: _,
+            list_sort: _,
             locked_minutes: _,
             open_stickies,
             list_lines,
+            list_pictures,
             note_tint,
+            density,
             reminders,
+            link_hints,
+            ignored_link_titles: _,
             reminder_time,
             note_font,
             text_size: _,
+            intro,
         } = tidy(settings);
         // An own color's name lives with the color (`update_own_color`).
         color_names.retain(|color, _| !matches!(color, NoteColor::Own(_)));
@@ -914,9 +1083,13 @@ impl SettingsStore {
             stored.note_font = note_font;
             stored.open_stickies = open_stickies;
             stored.list_lines = list_lines;
+            stored.list_pictures = list_pictures;
             stored.note_tint = note_tint;
+            stored.density = density;
             stored.reminders = reminders;
+            stored.link_hints = link_hints;
             stored.reminder_time = reminder_time;
+            stored.intro &= intro;
         })
     }
 
@@ -1123,12 +1296,25 @@ impl SettingsStore {
         self.update(|settings| settings.quick_search_shortcut = shortcut)
     }
 
+    /// Stores the key combination of the inbox; the caller registers it.
+    pub fn set_inbox_shortcut(&self, shortcut: InboxShortcut) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.inbox_shortcut = shortcut)
+    }
+
     /// Stores the key combination of a note from the clipboard; the caller registers it.
     pub fn set_clipboard_note_shortcut(
         &self,
         shortcut: ClipboardNoteShortcut,
     ) -> Result<Settings, SettingsError> {
         self.update(|settings| settings.clipboard_note_shortcut = shortcut)
+    }
+
+    /// Stores the key combination of a part of the screen as a note.
+    pub fn set_screen_clip_shortcut(
+        &self,
+        shortcut: ScreenClipShortcut,
+    ) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.screen_clip_shortcut = shortcut)
     }
 
     /// Switches the automatic check for updates on or off and stores it.
@@ -1145,6 +1331,43 @@ impl SettingsStore {
     pub fn set_locked_minutes(&self, minutes: u64) -> Result<Settings, SettingsError> {
         let minutes = IdleLimit::from_minutes(minutes).minutes();
         self.update(|settings| settings.locked_minutes = minutes)
+    }
+
+    /// Stops offering `title` as a link (ADR 0076); the oldest goes once there are too many.
+    pub fn ignore_link_title(&self, title: &str) -> Result<Settings, SettingsError> {
+        let title: String = title.trim().chars().take(MAX_IGNORED_TITLE_CHARS).collect();
+        self.update(|settings| {
+            let ignored = &mut settings.ignored_link_titles;
+            let known = ignored
+                .iter()
+                .any(|each| each.to_lowercase() == title.to_lowercase());
+            if !title.is_empty() && !known {
+                ignored.push(title);
+                let over = ignored.len().saturating_sub(MAX_IGNORED_TITLES);
+                ignored.drain(..over);
+            }
+        })
+    }
+
+    /// Offers one title again, in any case: its note was locked.
+    pub fn unignore_link_title(&self, title: &str) -> Result<Settings, SettingsError> {
+        let title: String = title.trim().chars().take(MAX_IGNORED_TITLE_CHARS).collect();
+        let title = title.to_lowercase();
+        self.update(|settings| {
+            settings
+                .ignored_link_titles
+                .retain(|each| each.to_lowercase() != title);
+        })
+    }
+
+    /// Offers every title again.
+    pub fn reset_ignored_links(&self) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.ignored_link_titles.clear())
+    }
+
+    /// Stores what the notes list is sorted by (ADR 0061).
+    pub fn set_list_sort(&self, sort: ListSort) -> Result<Settings, SettingsError> {
+        self.update(|settings| settings.list_sort = sort)
     }
 
     /// Stores how the paper look's cards behave when they are moved; no card's place changes.
@@ -1169,10 +1392,42 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn ignored_link_titles_are_kept_once_and_survive_saving_the_settings() {
+        let dir = TempDir::new("settings-ignored-links");
+        let store = SettingsStore::open(dir.path());
+        assert!(store.get().link_hints);
+        store.ignore_link_title(" Budget ").unwrap();
+        store.ignore_link_title("budget").unwrap();
+        store.ignore_link_title("Other").unwrap();
+        store.unignore_link_title("  BUDGET ").unwrap();
+        assert_eq!(store.get().ignored_link_titles, ["Other"]);
+        store.reset_ignored_links().unwrap();
+        store.ignore_link_title("Budget").unwrap();
+        let mut sent = Settings {
+            link_hints: false,
+            ..store.get()
+        };
+        sent.ignored_link_titles.clear();
+        let saved = store.set(sent).unwrap();
+        assert_eq!(saved.ignored_link_titles, ["Budget"]);
+        assert!(!load(store.path()).link_hints);
+        for n in 0..600 {
+            store.ignore_link_title(&format!("title {n}")).unwrap();
+        }
+        assert_eq!(store.get().ignored_link_titles.len(), MAX_IGNORED_TITLES);
+        let reset = store.reset_ignored_links().unwrap();
+        assert!(reset.ignored_link_titles.is_empty());
+    }
+
+    #[test]
     fn defaults_without_a_file_and_a_round_trip() {
         let dir = TempDir::new("settings-roundtrip");
         let store = SettingsStore::open(dir.path());
-        assert_eq!(store.get(), Settings::default());
+        let untouched = Settings {
+            intro: true,
+            ..Settings::default()
+        };
+        assert_eq!(store.get(), untouched, "nobody used it yet");
         let changed = Settings {
             language: Some("pl".into()),
             theme: Theme::Dark,
@@ -1191,19 +1446,27 @@ mod tests {
             new_note_shortcut: NewNoteShortcut::WinAltN,
             quick_search_shortcut: QuickSearchShortcut::WinAltF,
             clipboard_note_shortcut: ClipboardNoteShortcut::WinAltV,
+            screen_clip_shortcut: ScreenClipShortcut::Off,
+            inbox_shortcut: InboxShortcut::Off,
             update_checks: true,
             last_update_check: None,
             today_template: TodayTemplate::DayPlan,
             keep_versions: true,
             card_mode: CardMode::Free,
+            list_sort: ListSort::Changed,
             open_stickies: StickyOpen::Window,
             list_lines: 3,
+            list_pictures: false,
             note_tint: NoteTint::Full,
+            density: Density::Airy,
             reminders: false,
+            link_hints: false,
+            ignored_link_titles: Vec::new(),
             reminder_time: "07:30".to_owned(),
             locked_minutes: 5,
             note_font: NoteFont::JetbrainsMono,
             text_size: TEXT_SIZE_DEFAULT,
+            intro: true,
         };
         store.set(changed.clone()).unwrap();
         assert_eq!(SettingsStore::open(dir.path()).get(), changed);
@@ -1220,12 +1483,93 @@ mod tests {
                 "listWidth": null,
                 "lastProject": null, "newNoteShortcut": "win-alt-n",
                 "quickSearchShortcut": "win-alt-f", "clipboardNoteShortcut": "win-alt-v",
+                "screenClipShortcut": "off", "inboxShortcut": "off",
                 "updateChecks": true,
                 "lastUpdateCheck": null, "todayTemplate": "day-plan",
-                "keepVersions": true, "cardMode": "free", "openStickies": "window", "listLines": 3, "noteTint": "full", "reminders": false, "reminderTime": "07:30",
-                "noteFont": "jetbrains-mono", "textSize": 100
+                "keepVersions": true, "cardMode": "free", "listSort": "changed", "openStickies": "window", "listLines": 3, "listPictures": false, "noteTint": "full", "density": "airy", "reminders": false, "reminderTime": "07:30",
+                "linkHints": false, "ignoredLinkTitles": [],
+                "noteFont": "jetbrains-mono", "textSize": 100, "intro": true
             })
         );
+    }
+
+    /// ADR 0064: only a data folder without any trace of use has the introduction waiting.
+    #[test]
+    fn the_introduction_waits_only_where_nobody_used_the_app() {
+        let fresh = TempDir::new("settings-intro-fresh");
+        // The first start writes these itself, before the settings are read.
+        fs::write(fresh.path().join("install.json"), "{}").unwrap();
+        fs::write(fresh.path().join("endpoint.json"), "{}").unwrap();
+        assert!(SettingsStore::open(fresh.path()).get().intro);
+        assert!(!fresh.path().join(SETTINGS_FILE).exists(), "written later");
+        // By name, so that a file which moves or goes from the list is noticed here.
+        let signs = [
+            "meta.json",
+            "colors.json",
+            "categories.json",
+            "searches.json",
+            "locked-vaults.json",
+            "chat.json",
+            "dictation.json",
+        ];
+        for sign in SIGNS_OF_USE.into_iter().chain(signs) {
+            let dir = TempDir::new("settings-intro-sign");
+            fs::write(dir.path().join(sign), "{}").unwrap();
+            assert!(!SettingsStore::open(dir.path()).get().intro, "{sign}");
+        }
+        // Settings of an earlier version, a broken file and a value that is no switch.
+        for text in [
+            r#"{"version":1,"theme":"dark"}"#,
+            "{ broken",
+            r#"{"version":7}"#,
+            r#"{"version":1,"intro":"yes"}"#,
+        ] {
+            let dir = TempDir::new("settings-intro-known");
+            fs::write(dir.path().join(SETTINGS_FILE), text).unwrap();
+            assert!(!SettingsStore::open(dir.path()).get().intro, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_introduction_survives_other_changes_and_never_comes_back() {
+        let dir = TempDir::new("settings-intro-end");
+        let store = SettingsStore::open(dir.path());
+        // The first check for updates writes the file: the introduction still waits after it.
+        store.set_last_update_check(7).unwrap();
+        let store = SettingsStore::open(dir.path());
+        assert!(store.get().intro);
+        let sent = |text: &str| serde_json::from_str::<Settings>(text).unwrap();
+        assert!(
+            store
+                .set(sent(r#"{"theme":"dark","intro":true}"#))
+                .unwrap()
+                .intro
+        );
+        assert!(!store.set(sent(r#"{"intro":false}"#)).unwrap().intro);
+        assert!(!store.set(sent(r#"{"intro":true}"#)).unwrap().intro);
+        assert!(!SettingsStore::open(dir.path()).get().intro);
+    }
+
+    /// Another build's fields stay as it wrote them; what was retired and the own colors do not.
+    #[test]
+    fn a_change_keeps_the_fields_it_does_not_know() {
+        let dir = TempDir::new("settings-unknown");
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(
+            &path,
+            r#"{"version":1,"theme":"dark","later":{"a":[1,2]},"ownColors":[],"stickyLineNumbers":true}"#,
+        )
+        .unwrap();
+        let store = SettingsStore::open(dir.path());
+        store.set_hub_on_top(true).unwrap();
+        store.set(Settings::default()).unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw["later"], serde_json::json!({ "a": [1, 2] }));
+        assert_eq!(
+            (&raw["theme"], &raw["hubOnTop"]),
+            (&"system".into(), &true.into())
+        );
+        assert!(raw.get("ownColors").is_none() && raw.get("stickyLineNumbers").is_none());
     }
 
     /// ADR 0042: the size has a command of its own, shows at once and is written later, once.
@@ -1420,6 +1764,58 @@ mod tests {
             assert_eq!(loaded.note_tint, NoteTint::Calm, "{text}");
             assert_eq!(loaded.theme, Theme::Dark, "{text}");
         }
+    }
+
+    /// ADR 0081: normal unless chosen; a file of an older build and an unknown value read so.
+    #[test]
+    fn the_spacing_is_normal_unless_another_is_chosen() {
+        let dir = TempDir::new("settings-density");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().density, Density::Normal);
+        for density in [Density::Compact, Density::Airy] {
+            let mut sent = store.get();
+            sent.density = density;
+            assert_eq!(store.set(sent).unwrap().density, density);
+            assert_eq!(load(store.path()).density, density);
+        }
+        for text in [
+            r#"{"version":1,"theme":"dark"}"#,
+            r#"{"version":1,"theme":"dark","density":"tiny"}"#,
+            r#"{"version":1,"theme":"dark","density":7}"#,
+        ] {
+            fs::write(store.path(), text).unwrap();
+            let loaded = load(store.path());
+            assert_eq!(loaded.density, Density::Normal, "{text}");
+            assert_eq!(loaded.theme, Theme::Dark, "{text}");
+        }
+    }
+
+    /// ADR 0061: the order has its own command, and a value of a newer build loses nothing.
+    #[test]
+    fn the_list_sort_has_its_own_command_and_reads_an_unknown_value_as_changed() {
+        let dir = TempDir::new("settings-list-sort");
+        let store = SettingsStore::open(dir.path());
+        assert_eq!(store.get().list_sort, ListSort::Changed);
+        assert_eq!(
+            store.set_list_sort(ListSort::Title).unwrap().list_sort,
+            ListSort::Title
+        );
+        // The settings page sends its settings without it; the stored order stays.
+        let sent = Settings {
+            list_sort: ListSort::Changed,
+            ..store.get()
+        };
+        assert_eq!(store.set(sent).unwrap().list_sort, ListSort::Title);
+        fs::write(
+            store.path(),
+            r#"{"version":1,"theme":"dark","listSort":"created"}"#,
+        )
+        .unwrap();
+        let loaded = load(store.path());
+        assert_eq!(
+            (loaded.list_sort, loaded.theme),
+            (ListSort::Changed, Theme::Dark)
+        );
     }
 
     /// ADR 0039: cards are free unless the person chose otherwise, only the board's own switch
@@ -1621,7 +2017,11 @@ mod tests {
             store.set(bad),
             Err(SettingsError::UnknownLanguage)
         ));
-        assert_eq!(store.get(), Settings::default());
+        let untouched = Settings {
+            intro: true,
+            ..Settings::default()
+        };
+        assert_eq!(store.get(), untouched);
         fs::write(
             store.path(),
             r#"{"version":1,"language":"xx","theme":"light","newNoteColor":"sky"}"#,

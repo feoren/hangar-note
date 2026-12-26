@@ -9,9 +9,11 @@ import type { CursorStore } from "./cursorStats";
 import { editorDue } from "./dueDates";
 import { createNoteEditor, type NoteEditor } from "./editor";
 import { editorCalc } from "./editorCalc";
+import { foldWords } from "./editorFold";
 import { formatBarWords } from "./editorFormatBar";
 import { useFindKeys } from "./findKeys";
 import { useT } from "./i18n";
+import type { OutlineStore } from "./outline";
 import { currentPlatform, matchNoteShortcut } from "./shortcuts";
 
 const PLATFORM = currentPlatform();
@@ -28,6 +30,8 @@ interface Props {
   editorRef: RefObject<NoteEditor | null>;
   /** Where the status line gets the cursor's numbers from; without one nobody measures. */
   cursor?: CursorStore;
+  /** The headings for the notes area's outline, and folding; the sticky note has neither. */
+  outline?: OutlineStore;
 }
 
 export function LockedEditor(props: Props) {
@@ -64,6 +68,9 @@ export function LockedEditor(props: Props) {
       due: editorDue(t),
       calc: editorCalc(t),
       formatBar: formatBarWords(t, PLATFORM),
+      ...(latest.current.outline === undefined
+        ? {}
+        : { sections: { words: foldWords(t), store: latest.current.outline } }),
       onImageRefused: () => {
         latest.current.onImageRefused();
       },
@@ -94,6 +101,8 @@ export function LockedEditor(props: Props) {
       onKeyDownCapture={(event) => {
         const action = matchNoteShortcut(event.nativeEvent, PLATFORM);
         if (action === null || action === "leave" || action === "newNote") return;
+        // No links to other notes here: Ctrl+K is left to the command search (ADR 0059).
+        if (action === "link") return;
         event.preventDefault();
         event.stopPropagation();
         editorRef.current?.format(action);

@@ -230,6 +230,16 @@ fn log_area(path: &Path) -> String {
             Some(".trash" | ".papierkorb" | crate::images::IMAGES_DIR)
         )
     };
+    // The folder of an attached file is named by 32 hex digits, like a scope: what lies in
+    // `files` belongs to the scope above it.
+    if let Some(files) = path.ancestors().take(3).find(|p| {
+        p.file_name()
+            .is_some_and(|n| n == crate::attachments::FILES_DIR)
+    }) {
+        return name(files.parent())
+            .filter(|scope| is_area(scope))
+            .unwrap_or_else(|| "-".to_owned());
+    }
     [
         own.clone().filter(|_| path.extension().is_none()),
         parent.clone(),
@@ -479,7 +489,17 @@ pub fn create_private_dir(dir: &Path) -> io::Result<()> {
     builder.create(dir)
 }
 
-fn create_private_file(path: &Path) -> io::Result<File> {
+/// A new temporary file name in `dir` in the form of an atomic write's, so a copy cut off by a
+/// crash is swept like one.
+pub(crate) fn temp_path_in(dir: &Path, name: &str) -> std::path::PathBuf {
+    dir.join(atomic_temp_name(
+        name,
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed),
+    ))
+}
+
+pub(crate) fn create_private_file(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -1221,6 +1241,25 @@ pub fn try_set_aside(path: &Path) -> io::Result<std::path::PathBuf> {
 mod tests {
     use super::*;
     use crate::test_support::TempDir;
+
+    #[test]
+    fn a_folder_of_an_attached_file_is_not_taken_for_a_scope() {
+        let scope = "a".repeat(32);
+        let hash = "b".repeat(32);
+        for base in ["notes/general".to_owned(), format!("notes/{scope}")] {
+            let area = base.trim_start_matches("notes/");
+            for below in [
+                "files".to_owned(),
+                format!("files/{hash}"),
+                format!("files/{hash}/a.pdf"),
+                format!("files/{hash}/.a.tmp"),
+            ] {
+                let line = storage_log(Path::new(&format!("{base}/{below}")), "os error 5");
+                assert!(line.contains(area), "{below}: {line}");
+                assert!(!line.contains(&hash), "{below}: {line}");
+            }
+        }
+    }
 
     /// T5: what FAT and some network drives need, tried here where both ways exist.
     #[cfg(windows)]

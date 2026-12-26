@@ -106,7 +106,7 @@ interface Proposal {
 
 let lastMark = 0;
 /** Higher than every earlier one, also after the page was loaded again. */
-function newMark(): number {
+export function newMark(): number {
   lastMark = Math.max(Date.now(), lastMark + 1);
   return lastMark;
 }

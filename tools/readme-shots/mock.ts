@@ -13,6 +13,7 @@ import type {
   DriveSyncView,
   FolderInfo,
   LinkTarget,
+  CleanupNote,
   NoteRow,
   OpenedNote,
   OpenTasks,
@@ -31,6 +32,7 @@ import { lineDue, ruleWord } from "../../src/dueDates";
 import { isNoteColor, type CustomColor, type NoteColor } from "../../src/colors";
 import { resolveLink, textLinks } from "../../src/links";
 import { LANGUAGES } from "../../src/i18n";
+import { todayTitle } from "../../src/templates";
 import type { NoteVersions, VersionRow } from "../../src/versions";
 import { APP_VERSION } from "../../src/version";
 import thirdPartyNotices from "../../THIRD_PARTY_NOTICES.md?raw";
@@ -71,6 +73,8 @@ const LOOK = stored("readmeShots.look") === "paper" ? "paper" : "hangar";
 const LANGUAGE = LANGUAGES.find((code) => code === stored("readmeShots.language")) ?? "en";
 /** The scenes that show Hangar Drive at work; in the others there is no Hangar Drive. */
 const DRIVE = SCENE === "drive" || SCENE === "settings";
+/** The scenes of text snippets, clean up and "show again later" (ADR 0072 to 0074). */
+const TOOLS_SCENE = SCENE.startsWith("tools-");
 /** The scenes of "Send to Hangar"; in the others no note waits there. */
 const TO_HANGAR = SCENE === "to-hangar" || SCENE === "to-hangar-sticky";
 /**
@@ -96,7 +100,7 @@ const PROJECT_STICKY =
   SCENE === "project-sticky" || SCENE === "project-hidden" || SCENE === "program-hidden";
 const PROJECT_STICKY_ID = "aa11bb22cc33";
 /** The import scene of a new user (ADR 0029): nothing written anywhere yet. */
-const NO_NOTES = SCENE === "import-empty";
+const NO_NOTES = SCENE === "import-empty" || SCENE.startsWith("intro");
 /** The import scene of a run under way (ADR 0029): `import_run` never answers. */
 const IMPORT_RUNNING = SCENE === "import-running";
 /** The sticky note's frame (sticky.html) loads the app with `?window=<label>`. */
@@ -153,10 +157,12 @@ const ARCHIVE_SCENE = SCENE === "archive";
 
 /** The README's scene of the open tasks: fewer of them, so every group stands whole in the window. */
 const TASKS_SCENE = SCENE === "tasks";
+/** The check scenes of "Today" and the calendar (ADR 0062), with a week plan and notes of days. */
+const DAY_SCENE = SCENE.startsWith("today") || SCENE.startsWith("calendar");
 /** A task ticked only in the README's scene of the open tasks. */
 const tickedForTasks = (text: string) => `- [${TASKS_SCENE ? "x" : " "}] ${text}`;
 /** A time or a repeat (ADR 0046) that only the README's scene of the open tasks shows. */
-const forTasks = (words: string) => (TASKS_SCENE ? ` ${words}` : "");
+const forTasks = (words: string) => (TASKS_SCENE || DAY_SCENE ? ` ${words}` : "");
 
 const RELEASE_CHECKLIST = lines(
   "# Release checklist",
@@ -196,6 +202,33 @@ const CHAT_SCENE = SCENE === "chat";
 /** The user guide's scene of the images: a route map in the note of the trip, which is off the desktop. */
 const ROUTE_SCENE = SCENE === "images";
 
+/**
+ * The check scenes of the list (ADR 0079 to 0081): symbols and small pictures on the rows; the
+ * name's end chooses the spacing.
+ */
+const MARK_SCENE = SCENE.startsWith("marks-");
+const MARK_SYMBOLS = ["flag", "cart", "star", null, "bulb", "plane", "code"] as const;
+/** A light and a dark photo, a transparent drawing, and by the fourth note a file that is broken. */
+const MARK_PICTURES: Readonly<Record<number, string>> = {
+  0: `assets/${"1".repeat(64)}.png`,
+  1: `assets/${"2".repeat(64)}.png`,
+  2: `assets/${"3".repeat(64)}.png`,
+  3: `assets/${"4".repeat(64)}.png`,
+  5: `assets/${"1".repeat(64)}.png`,
+};
+
+function marksOf(order: number): Partial<NoteRow> {
+  if (!MARK_SCENE) return {};
+  const symbol = MARK_SYMBOLS[order % MARK_SYMBOLS.length];
+  const picture = MARK_PICTURES[order];
+  return {
+    ...(symbol === null || symbol === undefined ? {} : { symbol }),
+    ...(picture === undefined ? {} : { picture }),
+    // One note of a title and a picture alone.
+    ...(order === 5 ? { preview: "" } : {}),
+  };
+}
+
 /** Scenes for images in notes (ADR 0038): what `read_note_image` draws, and one that is gone. */
 const IMAGE_SCENE = SCENE.startsWith("images-");
 const IMAGE_PATH = `assets/${"a".repeat(64)}.png`;
@@ -231,6 +264,54 @@ function mockImage(args: Record<string, unknown>): unknown {
     ["#e6cf9f", 0, 420, 960, 120],
   ];
   for (const [color, x, y, width, height] of parts) {
+    draw.fillStyle = color;
+    draw.fillRect(x, y, width, height);
+  }
+  return { mime: "image/png", data: canvas.toDataURL("image/png").split(",")[1] ?? "" };
+}
+
+/** The motifs of the list's pictures, drawn on a square: color, x, y, width, height. */
+const MOTIFS: Readonly<Record<string, readonly [string, number, number, number, number][]>> = {
+  // A beach under a bright sky.
+  "1": [
+    ["#a9d3f0", 0, 0, 96, 56],
+    ["#ffd76a", 62, 12, 18, 18],
+    ["#3f8fb5", 0, 50, 96, 22],
+    ["#e8cf9a", 0, 72, 96, 24],
+    ["#c2553d", 20, 66, 16, 12],
+  ],
+  // A city at night.
+  "2": [
+    ["#141a33", 0, 0, 96, 96],
+    ["#f2eecb", 66, 12, 14, 14],
+    ["#262f55", 8, 42, 24, 54],
+    ["#303a66", 36, 28, 26, 68],
+    ["#262f55", 66, 52, 24, 44],
+    ["#f5c14f", 44, 38, 5, 6],
+    ["#f5c14f", 53, 56, 5, 6],
+    ["#f5c14f", 16, 54, 5, 6],
+  ],
+  // A dark line drawing with nothing behind it.
+  "3": [
+    ["#23262b", 14, 14, 68, 6],
+    ["#23262b", 14, 14, 6, 68],
+    ["#23262b", 76, 14, 6, 68],
+    ["#23262b", 14, 76, 68, 6],
+    ["#23262b", 30, 34, 36, 6],
+    ["#23262b", 30, 48, 36, 6],
+    ["#b4412f", 30, 62, 22, 6],
+  ],
+};
+
+/** A note's thumbnail, as the backend cuts one; `null` for the broken file. */
+function mockThumbnail(args: Record<string, unknown>): unknown {
+  const motif = MOTIFS[String(args.path).charAt("assets/".length)];
+  if (motif === undefined) return null;
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [96, 96];
+  const draw = canvas.getContext("2d");
+  if (!draw) throw new Error("no canvas");
+  for (const [color, x, y, width, height] of motif) {
     draw.fillStyle = color;
     draw.fillRect(x, y, width, height);
   }
@@ -278,13 +359,110 @@ function weeklySync(): string[] {
   ];
 }
 
+/** The week plan and two notes of earlier days, only in the scenes of ADR 0062. */
+const dayNotes = (): MockNote[] => [
+  {
+    id: "d1a2b3c4d5e6",
+    title: "Wochenplan",
+    color: "peach",
+    updatedAt: ago(20 * MINUTE),
+    text: lines(
+      "# Wochenplan",
+      "",
+      "- [ ] Angebot an die Werkstatt schicken @2026-12-07",
+      "- [ ] Zahnarzt anrufen @2026-12-10 08:00",
+      "- [ ] Protokoll vom Montag verteilen @2026-12-10",
+      "- [ ] Geschenk für Mira besorgen @2026-12-18",
+      "- [ ] Fahrrad zur Inspektion @2026-12-18 10:00",
+      "- [ ] Reisekosten einreichen @2026-12-18",
+      "- [ ] Blumen gießen @2026-12-18 @weekly",
+      "- [ ] Karten fürs Konzert abholen @2026-12-18",
+      "- [ ] Jahresrückblick beginnen @2026-12-28",
+    ),
+  },
+  ...[7, 9].map((day) => ({
+    id: `d0000000000${String(day)}`,
+    title: todayTitle(new Date(2026, 11, day, 12), LANGUAGE),
+    color: "sand" as const,
+    updatedAt: ago((10 - day) * DAY),
+    text: lines("Notizen vom Tag."),
+  })),
+];
+
+/** The check scenes of attached files (ADR 0065): made-up files a note links, one gone. */
+const FILE_SCENE = SCENE.startsWith("files");
+const FILES: Readonly<Record<string, { name: string; size: number; action: "open" | "show" }>> = {
+  [`files/${"1".repeat(32)}/Booking.pdf`]: { name: "Booking.pdf", size: 245_760, action: "open" },
+  [`files/${"2".repeat(32)}/Budget%202027.xlsx`]: {
+    name: "Budget 2027.xlsx",
+    size: 18_432,
+    action: "open",
+  },
+  [`files/${"3".repeat(32)}/deploy.ps1`]: { name: "deploy.ps1", size: 1_320, action: "show" },
+};
+
+function fileLines(): string[] {
+  if (!FILE_SCENE) return [];
+  const [booking, budget, script] = Object.entries(FILES).map(
+    ([address, file]) => `[${file.name}](${address})`,
+  );
+  return [
+    "",
+    booking ?? "",
+    budget ?? "",
+    script ?? "",
+    `[Old.pdf](files/${"0".repeat(32)}/Old.pdf)`,
+  ];
+}
+
+function mockFile(args: Record<string, unknown>): unknown {
+  const file = FILES[String(args.address)];
+  if (file === undefined) throw new Error("file-missing");
+  return file;
+}
+
+/** The check scenes of callouts, the task board, merging and link suggestions. */
+const WRITING_SCENE = SCENE.startsWith("write-");
+
 const PRIVATE: MockNote[] = [
+  ...(WRITING_SCENE
+    ? [
+        {
+          id: "c0a1b2c3d4e7",
+          title: "Reise planen",
+          color: "sky" as const,
+          updatedAt: ago(MINUTE),
+          text: lines(
+            "# Reise planen",
+            "",
+            "> [!TIP]",
+            "> Früh buchen lohnt sich, die Züge sind schnell voll.",
+            "",
+            "> [!WARNING]",
+            "> Der Ausweis läuft im März ab.",
+            "",
+            "- [ ] Zimmer reservieren @2027-01-08",
+            "  - [x] Angebote vergleichen",
+            "  - [ ] Anfrage schicken",
+            "- [ ] Zug buchen #doing",
+            "- [ ] Koffer suchen",
+            "- [x] Urlaub eintragen",
+            "",
+            "Packliste in den Shell snippets, Lektüre aus der Reading list",
+          ),
+        },
+      ]
+    : []),
+  ...(DAY_SCENE ? dayNotes() : []),
   {
     id: "a1b2c3d4e5f6",
     title: "Release checklist",
     color: "lemon",
     updatedAt: ago(4 * MINUTE),
-    text: RELEASE_CHECKLIST,
+    // Shorter in the files scenes, so the cards stand in the window.
+    text: FILE_SCENE
+      ? lines("# Release checklist", "", "Everything for the trip and the release.", ...fileLines())
+      : RELEASE_CHECKLIST,
   },
   {
     id: "b2c3d4e5f6a1",
@@ -370,6 +548,7 @@ const PRIVATE: MockNote[] = [
       "- [x] Book the train",
       tickedForTasks("Pack the rain jacket"),
       "- [ ] Find a place for dinner",
+      ...(SCENE === "files-sticky" ? fileLines().slice(0, 3) : []),
     ),
     onDesktop: !ROUTE_SCENE,
   },
@@ -393,6 +572,76 @@ const PRIVATE: MockNote[] = [
     updatedAt: ago(9 * DAY),
     text: lines("# Gift ideas", "", "- A good notebook", "- Concert tickets", "- A plant"),
   },
+  // A long note with sections (ADR 0063), only in the scenes that start with "sections".
+  ...(SCENE.startsWith("sections")
+    ? [
+        {
+          id: "c0a1b2c3d4e6",
+          title: "Handbuch Gartenverein",
+          color: "mint" as const,
+          updatedAt: ago(MINUTE),
+          text: lines(
+            "# Handbuch Gartenverein",
+            "",
+            "Alles, was neue Mitglieder in den ersten Wochen wissen wollen. Wer etwas ergänzt, schreibt es gleich an die passende Stelle, dann bleibt das Handbuch für alle kurz und verlässlich.",
+            "",
+            "## Ankommen",
+            "",
+            "Den Schlüssel gibt es bei Mira, jeden Samstag zwischen zehn und zwölf Uhr am Tor. Die ersten beiden Wochen begleitet euch eine Patin oder ein Pate und zeigt, wo alles steht.",
+            "",
+            "- [x] Schlüssel abholen",
+            "- [ ] Namensschild am Beet anbringen",
+            "- [ ] In die Gießliste eintragen",
+            "",
+            "## Beete und Wasser",
+            "",
+            "Gegossen wird morgens oder abends, nie in der Mittagssonne. Die Tonnen füllen sich über die Dachrinne; ist eine leer, nehmt bitte die nächste und nicht den Schlauch.",
+            "",
+            "### Wer wann gießt",
+            "",
+            "| Woche | Beete Nord | Beete Süd | Gewächshaus | Kompost | Vertretung |",
+            "| --- | --- | --- | --- | --- | --- |",
+            "| 14 | Mira und Jonas | Familie Sommer | Tarek | Lena | Ruben, falls es sehr heiß wird |",
+            "| 15 | Lena | Tarek und Aylin | Familie Sommer | Jonas | Mira |",
+            "| 16 | Ruben | Jonas | Mira | Aylin | Familie Sommer |",
+            "",
+            "### Regenmesser",
+            "",
+            "Der kleine Sensor schreibt jede Stunde eine Zeile. So holt ihr die Werte der letzten Woche:",
+            "",
+            "```sh",
+            "# Kein Abschnitt, nur ein Kommentar",
+            "regen --woche 14 --beete nord,sued --einheit liter --ausgabe tabelle --sortiert-nach datum",
+            "```",
+            "",
+            "## Werkzeug",
+            "",
+            "Alles hängt im Schuppen an der Wand, jedes Teil an seinem Umriss. Nach dem Gebrauch kurz abbürsten und zurückhängen.",
+            "",
+            "- Spaten, Grabegabel, drei Rechen",
+            "- Zwei Schubkarren, eine davon mit neuem Reifen",
+            "- Scheren in der oberen Schublade",
+            "",
+            "## Feste und Termine",
+            "",
+            "Das Sommerfest ist am letzten Samstag im Juni. Jede Familie bringt etwas mit, Grill und Bänke sind da.",
+            "",
+            "### Sommerfest",
+            "",
+            "- [ ] Lichterketten prüfen",
+            "- [ ] Bänke aus dem Keller holen",
+            "",
+            "### Erntedank",
+            "",
+            "Im September kochen wir zusammen, was die Beete hergeben.",
+            "",
+            "## Wenn etwas kaputt ist",
+            "",
+            "Schreibt es auf den Zettel am Schuppen und sagt Tarek Bescheid. Kleine Dinge repariert ihr gern selbst.",
+          ),
+        },
+      ]
+    : []),
   // The note that calculates (ADR 0047), only in its scene.
   ...(SCENE === "sums"
     ? [
@@ -755,6 +1004,41 @@ function isCardPlace(value: unknown): value is CardPlace {
   );
 }
 
+/** Put away or back (ADR 0074); the harness's clock stands on 10 December 2026. */
+function snoozeOf(title: string) {
+  const until: Partial<Record<string, string>> = {
+    "Weekly sync": "2026-12-10",
+    "Reading list": "2026-12-16",
+    "API ideas": "2027-01-07",
+  };
+  const day = until[title];
+  return day === undefined ? null : { until: day };
+}
+
+/** One row of the clean-up page (ADR 0073). */
+function cleanupNote(id: string, title: string, more: Partial<CleanupNote> = {}): CleanupNote {
+  return {
+    folderKey: GENERAL_KEY,
+    path: null,
+    id,
+    title,
+    updatedAt: ago(30 * DAY),
+    opened: null,
+    version: id,
+    color: "amber",
+    preview: "Milch, Brot und Kaffee für das Büro",
+    pinned: false,
+    onDesktop: false,
+    inbox: false,
+    snooze: null,
+    tasks: false,
+    reminder: false,
+    files: false,
+    linked: false,
+    ...more,
+  };
+}
+
 function row(path: string | null, note: MockNote, order: number): NoteRow {
   return {
     folderKey: folderKeyOf(path),
@@ -768,8 +1052,12 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     categories: categoriesOf(note.id),
     pinned: PINNED.has(note.id),
     archived: ARCHIVED.has(note.id),
+    // The check scene of the inbox (ADR 0068): the newest of the listed notes is it.
+    inbox: SCENE === "inbox" && note.title === "Weekly sync",
     card: CARDS.get(note.id) ?? null,
+    snooze: TOOLS_SCENE ? snoozeOf(note.title) : null,
     preview: note.text,
+    ...marksOf(order),
   };
 }
 
@@ -783,8 +1071,10 @@ function opened(path: string | null, note: MockNote): OpenedNote {
     color: note.color,
     onDesktop: onDesktop(note),
     onTop: false,
+    // The note's head of the check scenes shows the sign its row has.
+    ...(MARK_SCENE && note.title === "API ideas" ? { symbol: "cart" } : {}),
     // The check scene of ADR 0018 shows the sticky note see-through.
-    seeThrough: SCENE === "see-through",
+    seeThrough: SCENE === "see-through" || CALM_STATE === "faded",
     projectOnly: PROJECT_STICKY && note.id === PROJECT_STICKY_ID,
     autoTitled: false,
     version: "v1",
@@ -911,6 +1201,8 @@ function appearanceSettings(): Required<AppearancePrefs> {
 }
 
 const settings: SettingsView = {
+  ...(SCENE.endsWith("-compact") ? { density: "compact" as const } : {}),
+  ...(SCENE.endsWith("-airy") ? { density: "airy" as const } : {}),
   language: LANGUAGE,
   theme: "system",
   // The README's scene of the themes wears two of them.
@@ -949,9 +1241,16 @@ const settings: SettingsView = {
   quickSearchShortcutState: "active",
   clipboardNoteShortcut: "win-alt-v",
   clipboardNoteShortcutState: "active",
+  screenClipShortcut: SCENE === "settings-clip" ? "win-alt-s" : "off",
+  screenClipShortcutState: SCENE === "settings-clip" ? "active" : "off",
+  inboxShortcut: "off",
+  inboxShortcutState: "off",
   updateChecks: true,
   keepVersions: true,
+  // A person who never used the app (ADR 0064).
+  intro: SCENE.startsWith("intro"),
   lockedMinutes: 5,
+  linkHints: WRITING_SCENE,
   ownColors: [
     { color: RASPBERRY, name: "Raspberry" },
     { color: LAGOON, name: "Lagoon" },
@@ -1090,7 +1389,19 @@ function quickHits(query: string): QuickHit[] {
   }));
 }
 
-const status: Status = { access: { state: "writable" }, rootKind: "hangar", project: null };
+/** The states a calm sticky note is checked in (ADR 0064): `calm-state-<state>[-hover]`. */
+const CALM_STATE = /^calm-state-([a-z]+)/.exec(SCENE)?.[1] ?? null;
+/** A save that never answers, in every kind of sticky note. */
+const SAVE_WAITS = /-waiting(-hover)?$/.test(SCENE);
+
+const status: Status = {
+  access:
+    CALM_STATE === "readonly"
+      ? { state: "readOnly", reason: "otherWriter" }
+      : { state: "writable" },
+  rootKind: "hangar",
+  project: null,
+};
 
 /**
  * Every note synced except the one on the desktop and the gift ideas, two minutes ago: those two
@@ -1141,6 +1452,7 @@ const SHARED_SCENE =
         ? "locked"
         : SCENE === "shared-open" ||
             SCENE === "shared-page" ||
+            SCENE === "sections-shared-focus" ||
             SCENE === "shared-search" ||
             SCENE === "shared-versions"
           ? "open"
@@ -1162,7 +1474,7 @@ const SHARED_SCENE =
  * asks Hangar's question first (`shared-sticky-old-key`).
  */
 const SHARED_STICKY =
-  SCENE === "shared-sticky"
+  SCENE === "shared-sticky" || SCENE.startsWith("shared-sticky-calm")
     ? "open"
     : SCENE === "shared-sticky-locked"
       ? "locked"
@@ -1469,7 +1781,8 @@ const sharedHandlers: Record<string, (args: Args) => unknown> = {
   // A shared sticky note: nothing is ever written, a look asked for is the look answered.
   shared_sticky_status: stickyState,
   shared_sticky_read: stickyNote,
-  shared_sticky_save: () => ({ outcome: "saved", version: SHARED_VERSION }),
+  shared_sticky_save: () =>
+    SAVE_WAITS ? new Promise(() => undefined) : { outcome: "saved", version: SHARED_VERSION },
   shared_sticky_rename: () => SHARED_VERSION,
   shared_sticky_set_look: (args) => {
     const change = asArgs(args.change);
@@ -1605,12 +1918,22 @@ const handlers: Record<string, (args: Args) => unknown> = {
     return opened(null, note);
   },
   read_note_image: mockImage,
+  read_note_thumbnail: mockThumbnail,
   read_sticky_image: mockImage,
+  read_note_file: mockFile,
+  read_sticky_file: mockFile,
   add_note_image: () => PASTED_PATH,
   add_sticky_image: () => PASTED_PATH,
   // Nothing is ever written: a save answers a new version and changes nothing.
   write_note: () => "v2",
-  write_sticky: () => "v2",
+  // The calm sticky note with text that is not saved (ADR 0064).
+  write_sticky: () => {
+    if (SAVE_WAITS) return new Promise(() => undefined);
+    // The codes of the backend: another program changed the file, the disk refused.
+    if (CALM_STATE === "outside") return Promise.reject("changed");
+    if (SCENE.endsWith("-failed") || CALM_STATE === "failed") throw new Error("io");
+    return "v2";
+  },
   list_trash: () => [],
   // Desk sets (check scene sets): an update answers the same list, so the line with Undo shows.
   list_desk_sets: () => DESK_SETS,
@@ -1665,13 +1988,14 @@ const handlers: Record<string, (args: Args) => unknown> = {
   // The scenes of a window with tabs (ADR 0043): the sticky note is the first of them.
   note_tabs: () => ({
     onTop: false,
-    tabs: SCENE.startsWith("tabs")
-      ? [
-          { tab: 1, title: STICKY_NOTE?.title ?? "", color: STICKY_NOTE?.color ?? "lemon" },
-          { tab: 2, title: "Release checklist", color: "lemon" },
-          { tab: 3, title: "API ideas", color: "sky" },
-        ].map((each, at) => ({ ...each, active: at === 0, own: at === 0 }))
-      : [],
+    tabs:
+      SCENE.startsWith("tabs") || SCENE === "calm-tabs"
+        ? [
+            { tab: 1, title: STICKY_NOTE?.title ?? "", color: STICKY_NOTE?.color ?? "lemon" },
+            { tab: 2, title: "Release checklist", color: "lemon" },
+            { tab: 3, title: "API ideas", color: "sky" },
+          ].map((each, at) => ({ ...each, active: at === 0, own: at === 0 }))
+        : [],
   }),
   move_tab: () => null,
   note_rolled_up: () => false,
@@ -1735,6 +2059,18 @@ const handlers: Record<string, (args: Args) => unknown> = {
       clipboardNoteShortcutState: settings.clipboardNoteShortcutState ?? "active",
     };
   },
+  set_inbox_shortcut: (args) => {
+    const choice = args.choice;
+    if (choice === "off" || choice === "win-alt-i" || choice === "win-shift-alt-i") {
+      settings.inboxShortcut = choice;
+      settings.inboxShortcutState = choice === "off" ? "off" : "active";
+    }
+    return {
+      inboxShortcut: settings.inboxShortcut ?? "off",
+      inboxShortcutState: settings.inboxShortcutState ?? "off",
+    };
+  },
+  set_note_inbox: (args) => args.inbox === true,
   set_new_note_shortcut: (args) => {
     const choice = args.choice;
     if (choice === "off" || choice === "win-alt-n" || choice === "win-shift-alt-n") {
@@ -1749,6 +2085,57 @@ const handlers: Record<string, (args: Args) => unknown> = {
   },
   hub_memory: () => null,
   remember_hub: () => null,
+  // Text snippets, clean up and "show again later" (ADR 0072 to 0074), for their check scenes.
+  list_snippets: () => ({
+    newer: false,
+    snippets: TOOLS_SCENE
+      ? [
+          { id: "s1", key: "gruss", text: "Viele Grüße\nAlex" },
+          { id: "s2", key: "gruesse-lang", text: "Mit freundlichen Grüßen und bis bald" },
+          { id: "s3", key: "termin", text: "Termin am {{date}} um {{time}}: {{cursor}}" },
+        ]
+      : [],
+  }),
+  see_note_snooze: () => null,
+  set_note_snooze: () => null,
+  cleanup_cancel: () => null,
+  cleanup_scan: () => ({
+    cut: false,
+    cancelled: false,
+    empty: [
+      cleanupNote("e1", "Neue Notiz", { preview: "" }),
+      cleanupNote("e2", "Ideen", { preview: "", color: "mint", pinned: true }),
+    ],
+    duplicates: [
+      [
+        cleanupNote("d1", "Einkauf", { updatedAt: ago(2 * DAY), color: "sky" }),
+        cleanupNote("d2", "Einkauf (Kopie)", { updatedAt: ago(40 * DAY), tasks: true }),
+      ],
+    ],
+    old: [
+      cleanupNote("o1", "Umzug 2025", {
+        updatedAt: ago(400 * DAY),
+        color: "lilac",
+        files: true,
+        linked: true,
+      }),
+      cleanupNote("o2", "Steuerunterlagen und was noch fehlt, Stand Frühjahr", {
+        updatedAt: ago(300 * DAY),
+        opened: "2026-02-03",
+        color: "coral",
+        reminder: true,
+      }),
+    ],
+  }),
+  // Saved searches (ADR 0061), only in their own scenes, so the README's images stay as they are.
+  list_saved_searches: () =>
+    SCENE.startsWith("list-")
+      ? [
+          { id: "d1a2b3c4-0000-4000-8000-000000000001", name: "Open tasks", query: "has:tasks" },
+          { id: "d1a2b3c4-0000-4000-8000-000000000002", name: "Pinned", query: "is:pinned" },
+        ]
+      : [],
+  set_list_sort: (args) => args.sort,
   list_categories: () => CATEGORIES,
   // Categories live in memory only, for as long as the page is open.
   create_category: (args) => {
@@ -1969,7 +2356,17 @@ const handlers: Record<string, (args: Args) => unknown> = {
       ? { status: "consent", key: "cloud:OpenRouter", source: "OpenRouter", network: false }
       : { status: "started" };
   },
-  chat_next: () => chatNext(),
+  chat_next: () => (SCENE.startsWith("ask") ? ASK_ANSWER : chatNext()),
+  // "Ask your notes" (ADR 0070): made-up passages; a scene named "review" goes to a cloud model.
+  ask_prepare: () => {
+    if (SCENE.startsWith("ask-nothing")) return { status: "nothing", partial: false };
+    if (SCENE.startsWith("ask-error")) return { status: "unavailable", reason: "unreachable" };
+    return { status: "ready", ...askPreview([]) };
+  },
+  ask_exclude: (args) => askPreview(Array.isArray(args.excluded) ? args.excluded : []),
+  ask_start: () =>
+    SCENE.startsWith("ask-message") ? { status: "busy", retryMs: null } : { status: "started" },
+  ask_reset: () => null,
   chat_cancel: () => null,
   hangar_sessions: () => ({
     status: "ok",
@@ -2060,6 +2457,112 @@ const handlers: Record<string, (args: Args) => unknown> = {
   ...sharedHandlers,
 };
 
+const askSource = (
+  n: number,
+  title: string,
+  project: string | null,
+  matched: string[],
+  ...passages: string[]
+) => ({
+  n,
+  folderKey: GENERAL_KEY,
+  path: null,
+  id: `ask-${String(n)}`,
+  title,
+  project,
+  archived: false,
+  passages: passages.map((text, index) => ({ line: index * 4, text })),
+  cut: n === 1,
+  matched,
+});
+
+const ASK_FEW = [
+  askSource(
+    1,
+    "Angebot Atlas",
+    "atlas-web",
+    ["angebot", "frist"],
+    "## Angebot\nDie Frist für das Angebot ist Freitag, 12 Uhr. Kim schickt es ab.",
+    "Offen: Preise für die zweite Stufe prüfen.",
+  ),
+  askSource(
+    2,
+    "Wochenplanung",
+    null,
+    ["angebot"],
+    "- [ ] Angebot bis Donnerstag gegenlesen\n- [ ] Raum für Freitag buchen",
+  ),
+  askSource(
+    3,
+    "Gespräch mit Robin",
+    null,
+    ["frist"],
+    "Robin: die Frist lässt sich nicht schieben.",
+  ),
+];
+
+/** "many" scenes: the eight notes a question takes at most. */
+const ASK_SOURCES = SCENE.startsWith("ask-many")
+  ? [
+      ...ASK_FEW,
+      ...[
+        "Protokoll Montag",
+        "Preisliste",
+        "Kontakte Atlas",
+        "Urlaubsplan",
+        "Ideen für Stufe zwei",
+      ].map((title, index) =>
+        askSource(
+          index + 4,
+          title,
+          null,
+          ["angebot"],
+          "Zum Angebot: die zweite Stufe folgt später.",
+        ),
+      ),
+    ]
+  : ASK_FEW;
+
+function askPreview(excluded: unknown[]) {
+  const cloud = /^ask-(review|many|message)/.test(SCENE);
+  const sources = ASK_SOURCES;
+  return {
+    token: 1 + excluded.length,
+    sources,
+    excluded,
+    messages: [
+      { role: "system", content: "You answer a person's question from excerpts of their notes." },
+      {
+        role: "user",
+        content: sources
+          .filter((source) => !excluded.includes(source.n))
+          .map((source) => `${source.title}\n${source.passages.map((p) => p.text).join("\n")}`)
+          .join("\n\n"),
+      },
+    ],
+    turns: 0,
+    more: 2,
+    partial: false,
+    provider: cloud ? "Claude" : "Ollama",
+    cloud,
+    network: false,
+  };
+}
+
+const ASK_ANSWER = {
+  state: "done",
+  end: "finished",
+  code: null,
+  reply:
+    "Die Frist ist am Freitag um 12 Uhr, Kim schickt das Angebot ab [1]. " +
+    "Vorher soll es bis Donnerstag gegengelesen werden [2]. Verschieben lässt sie sich nicht [3].",
+  text: null,
+  incomplete: false,
+  unchanged: false,
+  nothing: null,
+  lost: { images: 0, links: 0, tasks: 0, ticks: 0, code: 0, shrunk: false, added: [], more: 0 },
+};
+
 type ChatRow = Record<string, unknown> & { id: string };
 
 const chatModel = (
@@ -2132,6 +2635,9 @@ const CHAT_CHOSEN: readonly (readonly [string, string])[] = [
   ["chat-consent", "openrouter/OpenAI: GPT Latest"],
   ["chat-network", "ollama/llama3.3:70b"],
   ["chat-selection", "ollama/llama3.3:70b"],
+  ["ask-review", "claude/Claude Sonnet"],
+  ["ask-many", "claude/Claude Sonnet"],
+  ["ask-message", "claude/Claude Sonnet"],
 ];
 
 /** The models by check scene (run.mjs, chatScenes). */
@@ -2166,7 +2672,11 @@ function chatNext(): unknown {
   const lines = chatText.trimEnd().split("\n");
   const kept = lines.slice(0, -2);
   const added = ["- [ ] Send the offer to the team", "- [ ] Book the meeting room for Thursday"];
-  const next = [...kept, ...added].join("\n");
+  let next = [...kept, ...added].join("\n");
+  // Over a table (chat-table): a row in the middle changed and one put in behind it.
+  if (SCENE.startsWith("chat-table")) {
+    next = chatText.replace("| Stove | Kim |", "| Stove and gas | Robin |\n| Chairs | Kim |");
+  }
   if (SCENE.startsWith("chat-writing")) {
     chatPolls += 1;
     if (chatPolls > 1) return new Promise<never>(() => undefined);

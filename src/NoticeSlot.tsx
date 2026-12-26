@@ -26,16 +26,22 @@ export interface Notice {
   secondAction?: NoticeAction | undefined;
   /** Where an error came from: a save error goes once a save works again. */
   source?: "save" | undefined;
+  /** The note pane it came from (ADR 0071): only that pane's next good save clears it. */
+  pane?: number | undefined;
+  /** The note it is about, named while several notes show side by side. */
+  about?: string | undefined;
 }
 
 interface Props {
   shown: { kind: NoticeKind; notice: Notice } | null;
   onDismiss: (kind: NoticeKind, notice: Notice) => void;
+  /** Work that is still going on: said for exactly as long as it does, beside no info. */
+  busy?: string | null | undefined;
   /** The focus was on the notice that just went. */
   onFocusLost?: (() => void) | undefined;
 }
 
-export function NoticeSlot({ shown, onDismiss, onFocusLost }: Props) {
+export function NoticeSlot({ shown, busy = null, onDismiss, onFocusLost }: Props) {
   const t = useT();
   const [paused, setPaused] = useState(false);
   const dismiss = useRef(onDismiss);
@@ -79,6 +85,7 @@ export function NoticeSlot({ shown, onDismiss, onFocusLost }: Props) {
         {which === "info" ? <InfoIcon /> : <AlertIcon />}
       </span>
       <p className="notice-text">
+        {item.about !== undefined && <strong className="notice-about">{item.about}: </strong>}
         {item.message}
         {item.detail !== undefined && (
           <>
@@ -122,7 +129,7 @@ export function NoticeSlot({ shown, onDismiss, onFocusLost }: Props) {
   return (
     <div
       ref={slot}
-      className={shown === null ? "notice-slot" : "notice-slot filled"}
+      className={shown === null && busy === null ? "notice-slot" : "notice-slot filled"}
       onMouseEnter={() => {
         setPaused(true);
       }}
@@ -143,6 +150,7 @@ export function NoticeSlot({ shown, onDismiss, onFocusLost }: Props) {
     >
       <div role="status" className={info === null ? "notice-live" : "notice-live toast"}>
         {info !== null && body(info.kind, info.notice)}
+        {info === null && busy !== null && <p className="notice-text">{busy}</p>}
       </div>
       {alert !== null && (
         <div

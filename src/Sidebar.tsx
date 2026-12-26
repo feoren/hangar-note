@@ -41,7 +41,11 @@ import {
   NotesIcon,
   PlusIcon,
   SunIcon,
+  CalendarIcon,
+  SparkleIcon,
+  LaterIcon,
   TasksIcon,
+  TodayIcon,
   TrashIcon,
   AlertIcon,
   LockIcon,
@@ -52,10 +56,13 @@ import { LevelBar } from "./LevelBar";
 import {
   matchCategoryShortcut,
   matchColorRowShortcut,
+  leavesPage,
   sidebarShortcutLabel,
   sidebarTarget,
+  endsComposition,
 } from "./shortcuts";
 import { colorDots, type ColorDot } from "./sidebarColors";
+import { SavedSearchList } from "./SavedSearchList";
 import { UpdatePillButton } from "./UpdatePillButton";
 import { PLATFORM, type NotesModel, type ScopeEntry } from "./useNotesArea";
 import { APP_VERSION, versionParts } from "./version";
@@ -141,10 +148,15 @@ export function Sidebar({
     : [];
   const keys = [
     ...m.scopeEntries.map((entry) => entry.key),
+    ...m.savedSearches.list.map((search) => `search:${search.id}`),
     ...categoryKeys,
     ...dots.map((dot) => `color:${dot.color}`),
+    "day",
+    "calendar",
     "tasks",
+    "ask",
     "locked",
+    "later",
     "archive",
     "trash",
     "settings",
@@ -164,7 +176,8 @@ export function Sidebar({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (overlay && event.key === "Escape" && !event.defaultPrevented) {
+    // The Escape that ends a composition in a name field comes up here as well.
+    if (overlay && leavesPage(event.nativeEvent)) {
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -244,6 +257,28 @@ export function Sidebar({
       <div className="nav-scroll">
         <ul className="nav-list">
           {main.map((entry) => area(entry, <NotesIcon size={16} />))}
+          {/* "Today" and the calendar (ADR 0062), places like the open tasks. "day", since "today"
+              names the list's button for the note of today. */}
+          {(["day", "calendar"] as const).map((name) => (
+            <li key={name}>
+              <button
+                type="button"
+                className="nav-item"
+                data-focus-id={name}
+                aria-current={m.place === name ? "page" : undefined}
+                {...entryProps(name)}
+                onClick={() => {
+                  m.openPlace(name);
+                  close();
+                }}
+              >
+                {name === "day" ? <TodayIcon size={16} /> : <CalendarIcon size={16} />}
+                <span className="nav-label">
+                  {t(name === "day" ? "day.today" : "calendar.title")}
+                </span>
+              </button>
+            </li>
+          ))}
           {/* The open tasks of what the list shows (ADR 0016), a place like the trash. */}
           <li>
             <button
@@ -260,6 +295,23 @@ export function Sidebar({
             >
               <TasksIcon size={16} />
               <span className="nav-label">{t("tasks.title")}</span>
+            </button>
+          </li>
+          {/* Questions over all private notes (ADR 0070). */}
+          <li>
+            <button
+              type="button"
+              className="nav-item"
+              data-focus-id="ask"
+              aria-current={m.place === "ask" ? "page" : undefined}
+              {...entryProps("ask")}
+              onClick={() => {
+                m.openPlace("ask");
+                close();
+              }}
+            >
+              <SparkleIcon size={16} />
+              <span className="nav-label">{t("ask.title")}</span>
             </button>
           </li>
           <li>
@@ -282,6 +334,10 @@ export function Sidebar({
           </>
         )}
 
+        {!m.emptyMode && m.savedSearches.list.length > 0 && (
+          <SavedSearchList m={m} entryProps={entryProps} list={list} onOpened={close} />
+        )}
+
         {categoriesShown && <CategoryList m={m} entryProps={entryProps} list={list} />}
 
         {dots.length > 0 && <ColorDots m={m} dots={dots} entryProps={entryProps} list={list} />}
@@ -289,6 +345,23 @@ export function Sidebar({
 
       {/* Outside the scrolling list: it stays at the bottom and its line runs edge to edge. */}
       <ul className="nav-foot">
+        <li>
+          <button
+            type="button"
+            className="icon-button nav-foot-button"
+            data-focus-id="later"
+            aria-current={m.place === "later" ? "page" : undefined}
+            aria-label={t("later.title")}
+            title={t("later.title")}
+            {...entryProps("later")}
+            onClick={() => {
+              m.openPlace("later");
+              close();
+            }}
+          >
+            <LaterIcon size={16} />
+          </button>
+        </li>
         <li>
           <button
             type="button"
@@ -539,6 +612,7 @@ function ColorRename({
           event.currentTarget.select();
         }}
         onKeyDown={(event) => {
+          if (endsComposition(event.nativeEvent)) return;
           if (event.key === "Enter") {
             event.preventDefault();
             finish(event.currentTarget.value, true);
@@ -579,7 +653,8 @@ function CategoryList({
   list: React.RefObject<HTMLElement | null>;
 }) {
   const { t } = m;
-  const dragging = m.drag !== null;
+  // A pane whose note the list does not have goes to another pane only.
+  const dragging = m.drag !== null && m.drag.what.row !== null;
 
   /** Back onto a pill (or the "+") after its field closed with the keyboard. */
   const focusEntry = (key: string) => {
@@ -793,6 +868,7 @@ function CategoryField({
             setProblem(null);
           }}
           onKeyDown={(event) => {
+            if (endsComposition(event.nativeEvent)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               const value = event.currentTarget.value;

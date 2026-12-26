@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-split-note"
+description = "Enables the split_note command without any pre-configured scope."
+commands.allow = ["split_note"]
+
+[[permission]]
+identifier = "deny-split-note"
+description = "Denies the split_note command without any pre-configured scope."
+commands.deny = ["split_note"]

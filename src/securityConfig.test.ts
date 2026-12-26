@@ -444,6 +444,8 @@ describe("shared notes on the desktop", () => {
       "allow-hangar-waiting",
       // The chat in the note (ADR 0050): the backend takes the note from the window.
       ...chat,
+      // Reading the text snippets (ADR 0072); changing them stays with the notes area.
+      "allow-list-snippets",
     ]);
   });
 
@@ -716,4 +718,77 @@ describe("dictation (ADR 0049)", () => {
       "allow-dictation-remove-model",
     ]);
   });
+});
+
+describe("text snippets, clean up and show again later (ADR 0072 to 0074)", () => {
+  const files = () =>
+    readdirSync(join(import.meta.dirname, "..", "src-tauri", "capabilities"))
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => `capabilities/${file}`);
+  const holders = (permission: string) =>
+    files()
+      .filter((file) =>
+        JSON.stringify(field(readConfig(file), "permissions")).includes(`"${permission}"`),
+      )
+      .sort();
+
+  it("lets only the notes area change anything", () => {
+    for (const command of [
+      "create-snippet",
+      "update-snippet",
+      "delete-snippet",
+      "restore-snippet",
+      "set-note-snooze",
+      "see-note-snooze",
+      "cleanup-scan",
+      "cleanup-cancel",
+      "cleanup-delete",
+    ]) {
+      expect(holders(`allow-${command}`), command).toEqual(["capabilities/hub.json"]);
+    }
+  });
+
+  it("lets the windows that write notes read the snippets, and no other", () => {
+    expect(holders("allow-list-snippets")).toEqual([
+      "capabilities/hub.json",
+      "capabilities/locked-note.json",
+      "capabilities/note.json",
+      "capabilities/shared-note.json",
+    ]);
+  });
+});
+
+/** ADR 0075 and 0076: splitting, merging and the titles turned down. */
+describe("the commands of splitting, merging and link suggestions", () => {
+  it("are granted to the notes area and to no other window", () => {
+    const commands = [
+      "split-note",
+      "merge-notes",
+      "undo-restructure",
+      "ignore-link-title",
+      "reset-ignored-links",
+    ].map((command) => `allow-${command}`);
+    const folder = new URL("../src-tauri/capabilities/", import.meta.url);
+    for (const name of readdirSync(folder)) {
+      const granted = JSON.stringify(field(readConfig(`capabilities/${name}`), "permissions"));
+      for (const command of commands) {
+        if (name === "hub.json") expect(granted, command).toContain(command);
+        else expect(granted, `${name} ${command}`).not.toContain(command);
+      }
+    }
+  });
+});
+
+describe("the capabilities", () => {
+  const dir = join(import.meta.dirname, "..", "src-tauri", "capabilities");
+
+  it.each(["allow-set-note-symbol", "allow-read-note-thumbnail"])(
+    "gives %s to the notes area alone",
+    (permission) => {
+      const holders = readdirSync(dir).filter((file) =>
+        readFileSync(join(dir, file), "utf8").includes(`"${permission}"`),
+      );
+      expect(holders).toEqual(["hub.json"]);
+    },
+  );
 });

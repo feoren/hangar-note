@@ -1,33 +1,15 @@
 // Look "hangar" (direction C, ADR 0004): Hangar's own window. Beside the sidebar (Sidebar.tsx) two
-// columns: the dense list with the search and "+" at its top; on the right the note in its color,
-// its title and tools in a slim header that ends with the look switch (alone there while no note
-// is open). No status bar across the window: notices float at the bottom (NotesArea.tsx), the keys
+// columns: the dense list with the search and "+" at its top; on the right the open note in its
+// color, or up to four side by side (NotePanes.tsx, ADR 0071). No status bar across the window: notices float at the bottom (NotesArea.tsx), the keys
 // live in the app menu's Help, and only the open note has its thin status line (NoteFooter) for the
 // cursor and the length. The list's right edge can be dragged (`listResize`, NotesArea.tsx). Where
 // the two columns do not fit, the window shows hangar's narrow layout instead
 // (HangarNarrowLayout.tsx, looks.ts).
 
-import { colorName, noteTone, openNoteVariables } from "./colors";
-import { DesktopIcon, MoreIcon, PlusIcon, TaskIcon } from "./icons";
-import { KeysList } from "./KeysDialog";
-import { LookSwitch } from "./LookSwitch";
-import {
-  emptyAreaText,
-  HeldPanel,
-  ListMessages,
-  ListTop,
-  NoteFooter,
-  NotePage,
-  NoteRowItem,
-  OnDesktopPanel,
-  PreviewToggle,
-  Progress,
-  RenameField,
-  SelectionBar,
-  HangarWaitingMark,
-  UnsavedMark,
-} from "./NoteParts";
-import { noteKey } from "./notes";
+import { PlusIcon } from "./icons";
+import { NoteList } from "./NoteList";
+import { NotePanes } from "./NotePanes";
+import { emptyAreaText, ListMessages, ListTop, SelectionBar } from "./NoteParts";
 import { SharedGroup } from "./SharedGroup";
 import type { NotesModel } from "./useNotesArea";
 
@@ -36,15 +18,15 @@ export const LIST_ID = "notes-list";
 
 export function HangarLayout({
   m,
+  openPalette,
   listResize,
 }: {
   m: NotesModel;
+  openPalette: () => void;
   /** The list's right edge (NotesArea.tsx), between the list and the note. */
   listResize: React.ReactNode;
 }) {
-  const { t, note, writable, emptyMode, stats } = m;
-  const noteColorName = note === null ? "" : colorName(note.color, m.colorNames, t);
-  const tone = note === null ? null : openNoteVariables(noteTone(note.color, m.theme), m.noteTint);
+  const { t, writable, emptyMode } = m;
   return (
     <div className={emptyMode ? "notes-area layout-hangar is-empty" : "notes-area layout-hangar"}>
       <section id={LIST_ID} className="list-pane hangar-list" aria-label={t("notes.list")}>
@@ -53,7 +35,7 @@ export function HangarLayout({
           <div className="hangar-empty">
             <p className="hangar-empty-title">{t("notes.emptyTitle")}</p>
             {(writable || m.shownScope.kind !== "all") && <p>{emptyAreaText(m)}</p>}
-            {m.canCreate && (
+            {m.canCreate && !m.introShown && (
               <button
                 type="button"
                 className="primary-button"
@@ -76,11 +58,7 @@ export function HangarLayout({
         ) : (
           <div className="list-wrap">
             <ListMessages m={m} />
-            <ul className="note-list">
-              {m.visible.map((row, index) => (
-                <NoteRowItem key={noteKey(row)} m={m} row={row} index={index} tools={false} />
-              ))}
-            </ul>
+            <NoteList m={m} tools={false} />
             <SharedGroup m={m} />
           </div>
         )}
@@ -88,114 +66,7 @@ export function HangarLayout({
       </section>
       {listResize}
 
-      <section
-        className="note-pane hangar-editor"
-        aria-label={m.shownTitle === "" ? t("notes.noteLabel") : m.shownTitle}
-        style={tone?.pane}
-        data-tint={note === null ? undefined : m.noteTint}
-      >
-        {note === null && (
-          <div className="pane-tools">
-            <LookSwitch m={m} />
-          </div>
-        )}
-        {note === null &&
-          (emptyMode && writable ? (
-            <div className="hangar-keys">
-              <h2>{t("menu.keys")}</h2>
-              <KeysList m={m} />
-            </div>
-          ) : (
-            <div className="note-placeholder">
-              <p>{t(writable ? "notes.pick" : "notes.pickReadOnly")}</p>
-            </div>
-          ))}
-        {note !== null && (
-          <div className="hangar-head" style={tone?.head}>
-            {m.renaming ? (
-              <RenameField m={m} className="hangar-rename" />
-            ) : (
-              <h2 className="hangar-title">
-                <button
-                  type="button"
-                  className="note-title"
-                  disabled={note.id === null || note.onDesktop || !writable}
-                  title={note.id === null ? undefined : `${m.shownTitle}\n${t("notes.renameHint")}`}
-                  onClick={() => {
-                    m.setRenaming(true);
-                  }}
-                >
-                  <span>{m.shownTitle}</span>
-                </button>
-              </h2>
-            )}
-            {stats.progress.total > 0 && !note.onDesktop && (
-              <span className="hangar-progress">
-                <TaskIcon size={14} />
-                <Progress m={m} done={stats.progress.done} total={stats.progress.total} />
-              </span>
-            )}
-            {note.id !== null && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("notes.color")}
-                title={noteColorName}
-                aria-haspopup="menu"
-                aria-expanded={m.menuOpen("noteColor")}
-                onClick={(event) => {
-                  m.toggleMenu("noteColor", event);
-                }}
-              >
-                {/* The edge tone: the swatch tone would vanish on the header, which is its own tone. */}
-                <span className="color-dot" style={edgeDot(noteTone(note.color, m.theme).edge)} />
-              </button>
-            )}
-            <HangarWaitingMark m={m} />
-            <UnsavedMark m={m} />
-            <PreviewToggle m={m} />
-            {note.id !== null && !note.onDesktop && (
-              <button
-                type="button"
-                className="secondary-button hangar-desktop"
-                aria-label={t("notes.toDesktop")}
-                title={t("notes.toDesktopHint")}
-                onClick={() => void m.putOnDesktop()}
-              >
-                <DesktopIcon size={14} />
-                <span className="ghost-label">{t("notes.toDesktop")}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t("notes.more")}
-              title={t("notes.more")}
-              aria-haspopup="menu"
-              aria-expanded={m.menuOpen("noteActions")}
-              disabled={note.id === null}
-              onClick={(event) => {
-                m.toggleMenu("noteActions", event);
-              }}
-            >
-              <MoreIcon />
-            </button>
-            <span className="bar-divider" aria-hidden="true" />
-            <LookSwitch m={m} />
-          </div>
-        )}
-        <HeldPanel m={m} />
-        <OnDesktopPanel m={m} />
-        <div className="note-body" hidden={note === null || note.onDesktop}>
-          <NotePage m={m} heading={false} />
-        </div>
-        <NoteFooter m={m} />
-      </section>
+      <NotePanes m={m} openPalette={openPalette} />
     </div>
   );
-}
-
-/** The color dot of the open note, in the note's edge tone (styles.css draws the dot). */
-export function edgeDot(edge: string): Record<string, string> {
-  return { "--dot": `color-mix(in srgb, #000 var(--edge-shade), ${edge})` };
 }

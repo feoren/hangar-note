@@ -99,7 +99,9 @@ pub(crate) fn fence(line: &str) -> Option<(u8, usize)> {
         return None;
     }
     let length = rest.bytes().take_while(|b| *b == first).count();
-    (length >= 3).then_some((first, length))
+    // ```npm i``` in a line is inline code, not the start of a block.
+    let inline = first == b'`' && rest[length..].contains('`');
+    (length >= 3 && !inline).then_some((first, length))
 }
 
 /// Each line outside fenced code blocks with its 0-based index and its byte offset in `text`; the
@@ -608,5 +610,17 @@ mod tests {
     fn a_long_line_of_backticks_stays_cheap() {
         let line = format!("- [ ] {} @2026-12-24", "`a``b```c".repeat(20_000));
         assert_eq!(tasks(&line).len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod fence_tests {
+    use super::fence;
+
+    #[test]
+    fn a_backtick_fence_holds_no_backtick_after_it() {
+        assert_eq!(fence("```npm i```"), None);
+        assert_eq!(fence("```sh"), Some((b'`', 3)));
+        assert_eq!(fence("~~~ a`b"), Some((b'~', 3)));
     }
 }

@@ -20,6 +20,8 @@
 
 import {
   autocompletion,
+  closeCompletion,
+  completionStatus,
   type Completion,
   type CompletionContext,
   type CompletionSource,
@@ -79,7 +81,9 @@ import {
 } from "./dueDates";
 import { roll, setRepeat, setTime, untickOffsets, type LineEdit } from "./recur";
 import { calculations, takeCalculation, type EditorCalc } from "./editorCalc";
+import { callouts } from "./editorCallouts";
 import { codeColors } from "./editorCode";
+import { dateHint, hideDateHint, takeDateHint, type DateHintWords } from "./editorDateHint";
 import { dictationInsert } from "./dictation";
 import {
   chatPreview,
@@ -89,9 +93,17 @@ import {
   watchScrolling,
   type ChatLabels,
 } from "./editorChat";
-import { formatChange, type Format } from "./editorFormat";
+import { formatChange, type TextCommand } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
 import { foundIn, foundMoved, noteFind } from "./editorFind";
+import {
+  foldSections,
+  openAt,
+  openHidden,
+  sections,
+  shownFrames,
+  type SectionOptions,
+} from "./editorFold";
 import { cancelImageSize } from "./editorImageSize";
 import {
   imagePaste,
@@ -100,9 +112,14 @@ import {
   shownImages,
   type EditorImages,
 } from "./editorImages";
+import { attachFile, fileAttach, type EditorFiles } from "./editorFiles";
+import { linkSuggestionMarks, setSuggestions, type LinkSuggestions } from "./editorLinkSuggest";
 import { inCode, quietMarkdown, touchedLines } from "./editorMarks";
 import { markdownWhileLight } from "./editorPlain";
 import { SECRET_ATTRIBUTES, secretText, type EditorSecret } from "./editorSecret";
+import { acceptSlash, slashIcon, slashSource } from "./editorSlash";
+import { snippetSource } from "./editorSnippets";
+import { leaveTableBar, tables, tableTab } from "./editorTables";
 import {
   codePointName,
   contextualHiddenChars,
@@ -120,6 +137,7 @@ import {
   type LinkSpan,
 } from "./links";
 import { editorText, fencedBody, taskMarkOffset } from "./noteText";
+import type { FoldAction } from "./outline";
 import { lineIcon } from "./lineIcon";
 import { lineNumberColumn } from "./lineNumberColumn";
 import {
@@ -144,8 +162,12 @@ export function styleNonce(doc: Document = document): string | null {
 
 export interface NoteEditor {
   focus: () => void;
-  /** Applies a formatting toggle to the selection or the current lines. */
-  format: (format: Format) => void;
+  /** Applies a formatting toggle to the selection or the current lines, or puts a box around. */
+  format: (format: TextCommand) => void;
+  /** The text as it stands, with LF line ends. */
+  text: () => string;
+  /** The main selection as places in `text()`. */
+  selectionRange: () => { from: number; to: number };
   /** New content with an empty undo history (another note); cursor at the end. */
   load: (text: string) => void;
   /**
@@ -161,22 +183,50 @@ export interface NoteEditor {
   toggleTask: (index: number) => string | null;
   /** Read only: the text can be read, selected and copied, but not changed. */
   setReadOnly: (readOnly: boolean) => void;
+  /**
+   * Whether Ctrl+K has a text to link: words are selected in the text itself (not in its search
+   * bar), it can be changed, and this window links notes. Else the key is free (ADR 0059).
+   */
+  linksSelection: () => boolean;
   /** Undo, redo or select all from a menu; the editor takes the focus back. */
   edit: (command: EditCommand) => void;
   /** Shows or hides the line numbers in place: text, cursor, selection and history stay. */
   setLineNumbers: (on: boolean) => void;
+  /** "Attach file" (ADR 0065); nothing for a note that takes none or is read only. */
+  attachFile: () => void;
   /** Draws the links again, after the notes they can name changed (ADR 0016). */
   refreshLinks: () => void;
+  /** Which words to offer as links (ADR 0076); `null` offers none, as at the start. */
+  suggestLinks: (config: LinkSuggestions | null) => void;
   /** Puts the cursor on line `index` (0-based; after a task's box) and scrolls it into view. */
   revealLine: (index: number) => void;
+  /** Goes to the heading on line `index` (0-based), with its section below it (ADR 0063). */
+  revealHeading: (index: number) => void;
+  /** Folds sections away or opens them (ADR 0063); `false` when there was nothing to do. */
+  foldSections: (action: FoldAction) => boolean;
+  /**
+   * The 0-based line one is at: the cursor's while it is in sight between `from` and `to` (the
+   * page's edges on the screen), else the topmost one.
+   */
+  sectionLine: (sight: { from: number; to: number }) => number;
   /**
    * Unticks every ticked task (ADR 0024) as one change, so one undo brings all ticks back; code
    * blocks stay as they are. Answers how many were unticked: 0 while read only or with none.
    */
   untickAll: () => number;
+  /**
+   * Writes `next` over `expected` as one step of the history (the task board, ADR 0077); `false`
+   * while read only or when the text is no longer `expected`.
+   */
+  apply: (expected: string, next: string) => boolean;
+  /** Undo and redo for views that hide the editor. */
+  history: (step: "undo" | "redo") => void;
   /** Pasted images still on their way into this note (ADR 0038), `null` without one. */
   pendingImages: () => Promise<void> | null;
-  /** Closes the format bar over the selection (Escape); `false` when none is open. */
+  /**
+   * Closes what lies over the text (Escape): the suggestions, the format bar over the selection,
+   * or leaves the table's bar. `false` when there was none.
+   */
   closeFormatBar: () => boolean;
   /** Opens the search of the note, with replacing on "replace", or goes on in it (F3). */
   find: (action: FindAction) => void;
@@ -277,12 +327,21 @@ export interface EditorOptions {
    * suggestions today, tomorrow, next Monday and "Pick a date". Without it, both are off.
    */
   due?: EditorDue;
+  /**
+   * The hint for a day written in words (ADR 0067); only where a task's reminder can come, so
+   * never in shared or locked notes. Needs `due`.
+   */
+  dateHint?: DateHintWords;
   /** Results of calculations behind their `=` (ADR 0047); without it, none show. */
   calc?: EditorCalc;
   /** Images in the text (ADR 0038): shown below their line and taken from a paste. */
   images?: EditorImages;
+  /** Attached files (ADR 0065), only together with `images`: cards, drops and "Attach file". */
+  files?: EditorFiles;
   /** Instead of `images`, for a note that takes none: called when an image is pasted. */
   onImageRefused?: () => void;
+  /** The headings for an outline and folding the sections (ADR 0063); without it, neither. */
+  sections?: SectionOptions;
   /** The format bar over a selection (ADR 0040); without it, none shows. */
   formatBar?: EditorFormatBar;
 }
@@ -290,6 +349,8 @@ export interface EditorOptions {
 /** Texts up to this many UTF-16 units are recounted at once; longer ones after a pause. */
 const RECOUNT_AT_ONCE = 50_000;
 const RECOUNT_DELAY_MS = 200;
+/** The room above a heading the outline jumped to. */
+export const HEADING_MARGIN = 16;
 
 // Colors only via tokens (styles.css and the note's tone), so the theme switches without a new
 // editor.
@@ -526,7 +587,11 @@ function linkDecorations(view: EditorView, links: EditorLinks): DecorationSet {
         ranges.push(
           Decoration.mark({
             class: classes.join(" "),
-            attributes: { title: links.hint(link.target, exists) },
+            attributes: {
+              title: links.hint(link.target, exists),
+              // Found by the link's preview (ADR 0069).
+              "data-note-link": link.target,
+            },
           }).range(start, end),
         );
         ranges.push(quiet.range(end, end + 2));
@@ -677,10 +742,40 @@ const completionTheme = EditorView.theme({
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
     fontFamily: "inherit",
-    maxHeight: "16em",
+    // A small sticky note is narrower and lower than CodeMirror's own sizes.
+    minWidth: "min(250px, calc(100vw - 8px))",
+    maxWidth: "calc(100vw - 8px)",
+    maxHeight: "min(16em, 60vh)",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
     padding: "3px 12px",
+  },
+  // The "/" menu: an icon before each name, a value at the right, and the whole list in sight
+  // where the window has room. Where it does not, a shadow at the edge says that it goes on.
+  ".cm-tooltip.cm-tooltip-autocomplete > ul:has(.cm-slash-option)": {
+    maxHeight: "min(24em, 60vh)",
+    background: [
+      "linear-gradient(var(--note-bg) 40%, transparent) top / 100% 24px no-repeat local",
+      "linear-gradient(transparent, var(--note-bg) 60%) bottom / 100% 24px no-repeat local",
+      "linear-gradient(color-mix(in srgb, var(--note-text) 28%, transparent), transparent) top / 100% 10px no-repeat scroll",
+      "linear-gradient(transparent, color-mix(in srgb, var(--note-text) 28%, transparent)) bottom / 100% 10px no-repeat scroll",
+      "var(--note-bg)",
+    ].join(", "),
+  },
+  "& .cm-tooltip.cm-tooltip-autocomplete > ul > li.cm-slash-option": {
+    display: "flex",
+    // In a narrow window a value goes below its name rather than out of sight.
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: "8px",
+  },
+  ".cm-slash-icon": { flex: "none", color: "var(--note-muted)" },
+  ".cm-slash-option .cm-completionDetail": {
+    marginLeft: "auto",
+    paddingLeft: "8px",
+    fontStyle: "normal",
+    fontVariantNumeric: "tabular-nums",
+    color: "var(--note-muted)",
   },
   ".cm-tooltip-autocomplete ul li[aria-selected]": {
     backgroundColor: "var(--note-selection)",
@@ -1009,19 +1104,27 @@ function dueSource(due: EditorDue): CompletionSource {
 }
 
 /**
- * The suggestions: titles after `[[` and days after `@` in a task line. One `autocompletion`
- * serves both, since a state takes only one configuration.
+ * The suggestions: titles after `[[`, days after `@` in a task line, the "/" menu and the text
+ * snippets after `;` (ADR 0072). One
+ * `autocompletion` serves them all, since a state takes only one configuration.
  */
 function completions(
   suggestTitles: ((typed: string) => string[]) | undefined,
   due: EditorDue | undefined,
+  links: boolean,
 ): Extension {
-  const sources: CompletionSource[] = [];
+  const sources: CompletionSource[] = [slashSource({ links }), snippetSource()];
   if (suggestTitles !== undefined) sources.push(linkSource(suggestTitles));
   if (due !== undefined) sources.push(dueSource(due));
-  if (sources.length === 0) return [];
   return [
-    autocompletion({ override: sources, icons: false, activateOnTyping: true }),
+    autocompletion({
+      override: sources,
+      icons: false,
+      activateOnTyping: true,
+      optionClass: (option) =>
+        option.type === "slash" || option.type === "snippet-text" ? "cm-slash-option" : "",
+      addToOptions: [{ render: slashIcon, position: 20 }],
+    }),
     completionTheme,
   ];
 }
@@ -1228,8 +1331,8 @@ function codeBlockPlugin(copy: EditorCodeCopy | undefined): Extension {
     {
       decorations: (value) => value.blocks.decorations,
       provide: (self) =>
-        EditorView.blockWrappers.of(
-          (view) => view.plugin(self)?.blocks.wrappers ?? BlockWrapper.set([]),
+        EditorView.blockWrappers.of((view) =>
+          shownFrames(view, view.plugin(self)?.blocks.wrappers ?? BlockWrapper.set([])),
         ),
     },
   );
@@ -1377,7 +1480,7 @@ function indentList(more: boolean) {
 /** Runs a command of editorFormat.ts; a link then offers the titles that fit what was selected. */
 function applyFormat(
   view: EditorView,
-  format: Format,
+  format: TextCommand,
   suggest?: (typed: string) => string[],
 ): void {
   const change = formatChange(view.state, format);
@@ -1459,6 +1562,24 @@ function cursorReporter(onCursor: ((stats: CursorStats) => void) | undefined) {
 /** Marks a change that came from outside and is therefore not to be saved. */
 const fromOutside = Annotation.define<boolean>();
 
+/** A press beside the text, on the page around the editor, counts as one in the line next to it. */
+function pressBeside(view: EditorView): () => void {
+  const page = view.dom.closest<HTMLElement>(".note-page");
+  const press = (event: MouseEvent) => {
+    if (event.target !== page || event.button !== 0) return;
+    // The title and the links keep the room beside them; from the text on it is the text's.
+    if (event.clientY < view.contentDOM.getBoundingClientRect().top || view.dom.closest("[hidden]"))
+      return;
+    event.preventDefault();
+    // The editor's own handling, with everything it can: a drag selects, Shift extends.
+    view.contentDOM.dispatchEvent(new MouseEvent("mousedown", event));
+  };
+  page?.addEventListener("mousedown", press);
+  return () => {
+    page?.removeEventListener("mousedown", press);
+  };
+}
+
 /** Whether `at` lies between the two halves of a surrogate pair. */
 function splitsPair(text: string, at: number): boolean {
   return /[\uD800-\uDBFF]/.test(text.charAt(at - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(at));
@@ -1494,7 +1615,14 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     }
     const scope = options.images.scope();
     const text = options.images.text?.bind() ?? null;
-    return [shownImages(scope, options.images.words, text), imagePaste(scope, options.images)];
+    const attached = options.files?.scope();
+    return [
+      shownImages(scope, options.images.words, text),
+      imagePaste(scope, options.images),
+      options.files === undefined || attached === undefined
+        ? []
+        : [fileAttach(options.files, attached, options.images)],
+    ];
   };
   /** Set while a proposal of the AI is open. */
   let chatDropped: (() => void) | null = null;
@@ -1514,7 +1642,7 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     chatDropped = null;
     tell?.();
   };
-  const format = (view: EditorView, wanted: Format) => {
+  const format = (view: EditorView, wanted: TextCommand) => {
     // In the search bar, a key is not one for the text.
     if (view.state.readOnly || search.focused(view)) return;
     // Without links, brackets are plain text here: nothing to put around the words.
@@ -1522,6 +1650,8 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     applyFormat(view, wanted, options.links?.suggest);
     view.focus();
   };
+  /** Kept beside the state, which is built anew for another note. */
+  let linkConfig: LinkSuggestions | null = null;
   const state = (raw: string) => {
     const text = editorText(raw);
     const doc = Text.of(text.split("\n"));
@@ -1534,10 +1664,19 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         search.extension,
         nonce,
         past.of(history()),
+        // Before the Markdown language, whose Enter would come first otherwise.
+        tables(),
+        callouts(),
+        linkSuggestionMarks(linkConfig),
         keymap.of([
+          { key: "Tab", run: acceptSlash },
           ...(options.calc === undefined
             ? []
             : [{ key: "Tab", run: takeCalculation(options.calc) }]),
+          { key: "Tab", run: tableTab(1), shift: tableTab(-1) },
+          { key: "Tab", run: takeDateHint },
+          // The notes area has no handler of its own for it (ADR 0067).
+          { key: "Escape", run: hideDateHint },
           { key: "Tab", run: indentList(true), shift: indentList(false) },
           ...defaultKeymap,
           ...historyKeymap,
@@ -1553,9 +1692,13 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         hiddenChars(options.hiddenChar),
         options.links === undefined ? [] : linkPlugin(options.links),
         options.due === undefined ? [] : duePlugin(options.due),
-        completions(options.links?.suggest, options.due),
+        completions(options.links?.suggest, options.due, options.links !== undefined),
         options.calc === undefined ? [] : calculations(options.calc),
+        options.dateHint === undefined ? [] : dateHint(options.dateHint),
         images(),
+        options.sections === undefined
+          ? []
+          : sections(options.sections, (tr) => tr.annotation(fromOutside) === true),
         quietMarkdown({
           links: options.links !== undefined,
           image: options.images?.words.image ?? null,
@@ -1586,15 +1729,21 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
   };
   const view = new EditorView({ parent, state: state(options.text) });
   cursor.report(view, true);
+  const unwatchPresses = pressBeside(view);
   const unwatchScrolling = watchScrolling(view, () => {
     chatFollows = false;
   });
-  return {
+  const own: NoteEditor = {
     focus: () => {
       view.focus();
     },
     format: (wanted) => {
       format(view, wanted);
+    },
+    text: () => view.state.doc.toString(),
+    selectionRange: () => {
+      const { from, to } = view.state.selection.main;
+      return { from, to };
     },
     load: (text) => {
       dropChat();
@@ -1628,6 +1777,11 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       readOnly = next;
       view.dispatch({ effects: lock.reconfigure(readOnlyLock(next)) });
     },
+    linksSelection: () =>
+      options.links !== undefined &&
+      !view.state.readOnly &&
+      !view.state.selection.main.empty &&
+      !search.focused(view),
     edit: (command) => {
       view.focus();
       EDIT_COMMANDS[command](view);
@@ -1636,6 +1790,13 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       if (on === numbered) return;
       numbered = on;
       view.dispatch({ effects: numbers.reconfigure(lineNumberColumn(on)) });
+    },
+    attachFile: () => {
+      view.state.facet(attachFile)?.(view);
+    },
+    suggestLinks: (config) => {
+      linkConfig = config;
+      view.dispatch({ effects: setSuggestions.of(config) });
     },
     refreshLinks: () => {
       view.dispatch({ effects: linksChanged.of(null) });
@@ -1648,9 +1809,35 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       const at = offset === null ? line.from : Math.min(line.to, line.from + offset + 3);
       view.dispatch({
         selection: EditorSelection.cursor(at),
-        effects: EditorView.scrollIntoView(at, { y: "center" }),
+        effects: [
+          ...(options.sections === undefined ? [] : openAt(view.state, at)),
+          EditorView.scrollIntoView(at, { y: "center" }),
+        ],
       });
       view.focus();
+    },
+    revealHeading: (index) => {
+      const at = view.state.doc.line(Math.min(Math.max(index + 1, 1), view.state.doc.lines)).from;
+      view.dispatch({
+        selection: EditorSelection.cursor(at),
+        effects: [
+          ...openAt(view.state, at),
+          EditorView.scrollIntoView(at, { y: "start", yMargin: HEADING_MARGIN }),
+        ],
+      });
+      view.focus();
+    },
+    foldSections: (action) => options.sections !== undefined && foldSections(view, action),
+    sectionLine: (sight) => {
+      const { doc, selection } = view.state;
+      const { head } = selection.main;
+      // While one writes, the section is the cursor's; scrolled away from it, the one on top.
+      const cursorAt = view.hasFocus ? view.coordsAtPos(head) : null;
+      if (cursorAt !== null && cursorAt.bottom > sight.from && cursorAt.top < sight.to) {
+        return doc.lineAt(head).number - 1;
+      }
+      const height = sight.from + HEADING_MARGIN + 8 - view.documentTop;
+      return doc.lineAt(view.lineBlockAtHeight(height).from).number - 1;
     },
     untickAll: () => {
       // A dispatch is not stopped by `readOnly`, so a read-only note keeps its ticks.
@@ -1665,25 +1852,62 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       });
       return offsets.length;
     },
+    apply: (expected, next) => {
+      if (view.state.readOnly || view.state.doc.toString() !== expected) return false;
+      // Only what differs, so the cursor and the marks elsewhere stay where they are.
+      let from = 0;
+      while (from < expected.length && expected[from] === next[from]) from += 1;
+      let to = expected.length;
+      let end = next.length;
+      while (to > from && end > from && expected[to - 1] === next[end - 1]) {
+        to -= 1;
+        end -= 1;
+      }
+      view.dispatch({
+        changes: { from, to, insert: next.slice(from, end) },
+        userEvent: "input.board",
+        annotations: isolateHistory.of("full"),
+      });
+      return true;
+    },
+    history: (step) => {
+      (step === "undo" ? undo : redo)(view);
+    },
     pendingImages: () => pendingImages(view),
     dictate: (text) => {
       if (view.state.readOnly) return false;
-      const { from, to } = view.state.selection.main;
+      const { from: start, to } = view.state.selection.main;
+      // Nobody sees all of what is selected: open it and write behind it (ADR 0063).
+      const hidden = openHidden(view.state, { from: start, to });
+      const from = hidden === null ? start : to;
+      const after = view.state.sliceDoc(to, to + 2);
+      // In front of a line that only its start makes a heading or a list, the words get their own.
+      const ownLine =
+        hidden !== null &&
+        text.trim() !== "" &&
+        after !== "" &&
+        !after.startsWith("\n") &&
+        view.state.doc.lineAt(to).from === to;
       const insert = dictationInsert(
         view.state.sliceDoc(Math.max(0, from - 2), from),
-        view.state.sliceDoc(to, to + 2),
+        ownLine ? "\n" : after,
         text,
       );
       view.dispatch({
-        changes: { from, to, insert },
+        changes: { from, to, insert: ownLine ? `${insert}\n` : insert },
         selection: EditorSelection.cursor(from + insert.length),
+        effects: hidden ?? [],
         userEvent: "input.dictation",
         annotations: isolateHistory.of("full"),
         scrollIntoView: true,
       });
       return true;
     },
-    closeFormatBar: () => closeFormatBar(view),
+    closeFormatBar: () =>
+      (completionStatus(view.state) === "active" && closeCompletion(view)) ||
+      leaveTableBar(view) ||
+      closeFormatBar(view) ||
+      hideDateHint(view),
     find: (action) => {
       search.run(view, action);
     },
@@ -1751,8 +1975,13 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     destroy: () => {
       dropChat();
       unwatchScrolling();
+      unwatchPresses();
       cursor.stop();
+      const store = options.sections?.store;
+      if (store?.editor() === own) store.attach(null);
       view.destroy();
     },
   };
+  options.sections?.store.attach(own);
+  return own;
 }

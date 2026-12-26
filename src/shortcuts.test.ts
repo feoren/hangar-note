@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { createTranslator } from "./i18n";
 import {
+  endsComposition,
   findShortcutLabel,
   matchFindBarKey,
   matchFindShortcut,
+  matchHistoryKey,
   arrowDirection,
   editShortcutLabel,
   followLinkLabels,
@@ -24,13 +26,30 @@ import {
   matchTabShortcut,
   moveShortcutLabel,
   matchChatShortcut,
+  matchPaletteKey,
+  matchPaletteShortcut,
   matchPrintShortcut,
+  matchFocusShortcut,
+  matchPaneShortcut,
+  matchBesideShortcut,
+  isBesideClick,
+  besideLabels,
+  paneShortcutLabel,
+  matchFoldShortcut,
+  focusShortcutLabel,
+  foldShortcutLabel,
+  paletteShortcutLabels,
   matchRowShortcut,
   matchSidebarShortcut,
+  matchTableBarShortcut,
   NEW_NOTE_SHORTCUTS,
   newNoteShortcutLabel,
   CLIPBOARD_NOTE_SHORTCUTS,
   clipboardNoteShortcutLabel,
+  INBOX_SHORTCUTS,
+  inboxShortcutLabel,
+  matchPreviewLinkShortcut,
+  previewLinkShortcutLabel,
   matchSearchKey,
   matchSelectionShortcut,
   selectionClick,
@@ -49,6 +68,8 @@ import {
   tabTarget,
   type KeyInfo,
   type Platform,
+  screenClipShortcutLabel,
+  SCREEN_CLIP_SHORTCUTS,
 } from "./shortcuts";
 
 interface Press {
@@ -284,6 +305,110 @@ describe("labels and bindings", () => {
     }
     expect(hubShortcutLabel("quickNote", "windows", de)).toBe("Strg+Umschalt+N");
     expect(hubShortcutLabel("quickNote", "mac", de)).toBe("⇧⌘N");
+  });
+});
+
+describe("the command search (ADR 0059)", () => {
+  const de = createTranslator("de");
+
+  it("opens with Ctrl+K unless a link takes it, and always with Ctrl+Shift+P", () => {
+    const k = { key: "k", code: "KeyK" };
+    const p = { key: "P", code: "KeyP", shift: true };
+    for (const platform of ["windows", "linux"] as const) {
+      expect(matchPaletteShortcut(press({ ...k, ctrl: true }), platform)).toBe("unlessLink");
+      expect(matchPaletteShortcut(press({ ...p, ctrl: true }), platform)).toBe("always");
+    }
+    expect(matchPaletteShortcut(press({ ...k, meta: true }), "mac")).toBe("unlessLink");
+    expect(matchPaletteShortcut(press({ ...p, meta: true }), "mac")).toBe("always");
+    // By the letter; the Cyrillic layout falls back to the key's place.
+    expect(matchPaletteShortcut(press({ key: "л", code: "KeyK", ctrl: true }), "windows")).toBe(
+      "unlessLink",
+    );
+  });
+
+  it("leaves typing, other chords and AltGr alone", () => {
+    const free: [Platform, Press][] = [
+      ["windows", { key: "k", code: "KeyK" }],
+      ["windows", { key: "K", code: "KeyK", ctrl: true, shift: true }],
+      ["windows", { key: "k", code: "KeyK", ctrl: true, alt: true }],
+      ["windows", { key: "p", code: "KeyP", ctrl: true }],
+      ["mac", { key: "k", code: "KeyK", ctrl: true }],
+    ];
+    for (const [platform, keys] of free) {
+      expect(matchPaletteShortcut(press(keys), platform), JSON.stringify(keys)).toBeNull();
+    }
+  });
+
+  it("shares its second key with nothing in a note or the notes area", () => {
+    const keys = press({ key: "P", code: "KeyP", ctrl: true, shift: true });
+    expect(matchNoteShortcut(keys, "windows")).toBeNull();
+    expect(matchHubShortcut(keys, "windows")).toBeNull();
+    expect(matchPrintShortcut(keys, "windows")).toBe(false);
+    expect(matchFindShortcut(keys, "windows")).toBeNull();
+    expect(matchChatShortcut(keys, "windows")).toBe(false);
+  });
+
+  it("names exactly the keys that open it", () => {
+    for (const platform of ["windows", "mac", "linux"] as const) {
+      const { short, always } = paletteShortcutLabels(platform, de);
+      expect(matchPaletteShortcut(pressOf(short, platform, de), platform)).toBe("unlessLink");
+      expect(matchPaletteShortcut(pressOf(always, platform, de), platform)).toBe("always");
+    }
+  });
+
+  it("chooses with the arrows, Home and End, and leaves everything else to the field", () => {
+    const keys = ["ArrowUp", "ArrowDown", "Home", "End", "Enter", "Escape", "a", "ArrowLeft"];
+    expect(keys.map((key) => matchPaletteKey(press({ key })))).toEqual([
+      "up",
+      "down",
+      "first",
+      "last",
+      "run",
+      "close",
+      null,
+      null,
+    ]);
+    // Shift+Home selects in the field.
+    expect(matchPaletteKey(press({ key: "Home", shift: true }))).toBeNull();
+  });
+});
+
+describe("folding and the focus mode (ADR 0063)", () => {
+  it("folds with the dot as typed, wherever its key is", () => {
+    expect(matchFoldShortcut(press({ key: ".", code: "Period", ctrl: true }), "windows")).toBe(
+      true,
+    );
+    // French: the dot needs Shift and has another key.
+    const french = { key: ".", code: "Comma", ctrl: true, shift: true };
+    expect(matchFoldShortcut(press(french), "linux")).toBe(true);
+    expect(matchFoldShortcut(press({ key: ".", code: "Period", meta: true }), "mac")).toBe(true);
+    for (const keys of [
+      { key: "." },
+      { key: ".", ctrl: true, alt: true },
+      { key: ":", ctrl: true },
+    ]) {
+      expect(matchFoldShortcut(press(keys), "windows"), JSON.stringify(keys)).toBe(false);
+    }
+  });
+
+  it("switches the focus mode with F11 alone, on macOS with Shift+Cmd+F", () => {
+    expect(matchFocusShortcut(press({ key: "F11" }), "windows")).toBe(true);
+    expect(matchFocusShortcut(press({ key: "F11" }), "linux")).toBe(true);
+    for (const more of [{ ctrl: true }, { shift: true }, { alt: true }, { meta: true }]) {
+      expect(matchFocusShortcut(press({ key: "F11", ...more }), "windows")).toBe(false);
+    }
+    const mac = press({ key: "f", code: "KeyF", shift: true, meta: true });
+    expect(matchFocusShortcut(mac, "mac")).toBe(true);
+    expect(matchFindShortcut(mac, "mac")).toBeNull();
+    expect(matchFocusShortcut(press({ key: "F11" }), "mac")).toBe(false);
+  });
+
+  it("names both keys", () => {
+    const t = createTranslator("de");
+    expect(foldShortcutLabel("windows", t)).toBe("Strg+.");
+    expect(foldShortcutLabel("mac", t)).toBe("\u2318.");
+    expect(focusShortcutLabel("windows", t)).toBe("F11");
+    expect(focusShortcutLabel("mac", t)).toBe("\u21e7\u2318F");
   });
 });
 
@@ -570,6 +695,9 @@ describe("the quick search and the note from the clipboard (ADR 0017)", () => {
     expect(clipboardNoteShortcutLabel("win-alt-v", "windows", en)).toBe("Win+Alt+V");
     expect(clipboardNoteShortcutLabel("win-shift-alt-v", "windows", en)).toBe("Win+Shift+Alt+V");
     expect(clipboardNoteShortcutLabel("win-alt-v", "mac", en)).toBe("⌥⌘V");
+    expect(inboxShortcutLabel("win-alt-i", "windows", en)).toBe("Win+Alt+I");
+    expect(inboxShortcutLabel("win-shift-alt-i", "mac", en)).toBe("⌥⇧⌘I");
+    expect(inboxShortcutLabel("off", "windows", en)).toBeNull();
     expect(quickSearchShortcutLabel("off", "windows", en)).toBeNull();
     expect(clipboardNoteShortcutLabel("off", "linux", en)).toBeNull();
   });
@@ -581,9 +709,10 @@ describe("the quick search and the note from the clipboard (ADR 0017)", () => {
       ...CLIPBOARD_NOTE_SHORTCUTS.map((choice) =>
         clipboardNoteShortcutLabel(choice, "windows", en),
       ),
+      ...INBOX_SHORTCUTS.map((choice) => inboxShortcutLabel(choice, "windows", en)),
     ].filter((label): label is string => label !== null);
-    expect(labels).toHaveLength(6);
-    expect(new Set(labels).size).toBe(6);
+    expect(labels).toHaveLength(8);
+    expect(new Set(labels).size).toBe(8);
     for (const label of labels) {
       expect(label).not.toContain("Ctrl");
       expect(label.startsWith("Win+")).toBe(true);
@@ -979,5 +1108,134 @@ describe("the search in a note", () => {
     expect(of({ key: "z", ctrl: true })).toBe("undo");
     expect(of({ key: "Enter", ctrl: true })).toBeNull();
     expect(of({ key: "a" })).toBeNull();
+  });
+});
+
+describe("matchTableBarShortcut", () => {
+  const event = (more: Partial<KeyInfo>): KeyInfo => ({
+    key: "F10",
+    code: "F10",
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: true,
+    metaKey: false,
+    ...more,
+  });
+
+  it("is Alt+F10 and nothing else", () => {
+    expect(matchTableBarShortcut(event({}))).toBe(true);
+    for (const other of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { key: "F9" }]) {
+      expect(matchTableBarShortcut(event(other))).toBe(false);
+    }
+  });
+});
+
+describe("the notes side by side (ADR 0071)", () => {
+  const de = createTranslator("de");
+
+  it("goes to the next and the previous pane with F6 and Shift+F6 everywhere", () => {
+    for (const platform of ["windows", "mac", "linux"] as const) {
+      expect(matchPaneShortcut(press({ key: "F6" }), platform)).toBe("next");
+      expect(matchPaneShortcut(press({ key: "F6", shift: true }), platform)).toBe("previous");
+      for (const more of [{ ctrl: true }, { alt: true }, { meta: true }]) {
+        expect(matchPaneShortcut(press({ key: "F6", ...more }), platform)).toBeNull();
+      }
+    }
+  });
+
+  it("shows one note large with Shift+F11, which the focus mode leaves free", () => {
+    const large = press({ key: "F11", shift: true });
+    expect(matchPaneShortcut(large, "windows")).toBe("large");
+    expect(matchFocusShortcut(large, "windows")).toBe(false);
+    expect(matchPaneShortcut(press({ key: "F11" }), "windows")).toBeNull();
+    // macOS keeps F11 for itself.
+    expect(matchPaneShortcut(large, "mac")).toBeNull();
+    const enter = { key: "Enter", alt: true, meta: true };
+    expect(matchPaneShortcut(press(enter), "mac")).toBe("large");
+    expect(matchPaneShortcut(press({ ...enter, shift: true }), "mac")).toBeNull();
+    expect(matchPaneShortcut(press(enter), "windows")).toBeNull();
+  });
+
+  it("opens beside with Alt alone: Ctrl and Shift choose notes", () => {
+    const click = { altKey: true, ctrlKey: false, metaKey: false, shiftKey: false };
+    expect(isBesideClick(click)).toBe(true);
+    for (const other of ["ctrlKey", "metaKey", "shiftKey"]) {
+      expect(isBesideClick({ ...click, [other]: true })).toBe(false);
+    }
+    expect(isBesideClick({ ...click, altKey: false })).toBe(false);
+    expect(matchBesideShortcut(press({ key: "Enter", alt: true }))).toBe(true);
+    expect(matchBesideShortcut(press({ key: "Enter" }))).toBe(false);
+    expect(matchBesideShortcut(press({ key: "a", alt: true }))).toBe(false);
+  });
+
+  it("names the keys per platform and language", () => {
+    expect(paneShortcutLabel("next", "windows", de)).toBe("F6");
+    expect(paneShortcutLabel("previous", "windows", de)).toBe("Umschalt+F6");
+    expect(paneShortcutLabel("large", "windows", de)).toBe("Umschalt+F11");
+    expect(paneShortcutLabel("previous", "mac", de)).toBe("⇧F6");
+    expect(paneShortcutLabel("large", "mac", de)).toBe("⌥⌘↩");
+    expect(besideLabels("windows", de)).toEqual({ click: "Alt+Klick", key: "Alt+Eingabe" });
+    expect(besideLabels("mac", de)).toEqual({ click: "⌥Klick", key: "⌥↩" });
+  });
+});
+
+describe("the preview of a link (ADR 0069)", () => {
+  const de = createTranslator("de");
+  const en = createTranslator("en");
+  const press = {
+    key: "Enter",
+    code: "Enter",
+    ctrlKey: false,
+    metaKey: false,
+    altKey: true,
+    shiftKey: true,
+  };
+
+  it("is Alt+Shift+Enter, apart from following the link", () => {
+    expect(matchPreviewLinkShortcut(press)).toBe(true);
+    expect(matchPreviewLinkShortcut({ ...press, shiftKey: false })).toBe(false);
+    expect(matchPreviewLinkShortcut({ ...press, ctrlKey: true })).toBe(false);
+    expect(previewLinkShortcutLabel("windows", de)).toBe("Alt+Umschalt+Eingabe");
+    expect(previewLinkShortcutLabel("mac", en)).toBe("⌥⇧↩");
+  });
+});
+
+describe("the key of a note from a screen area", () => {
+  it("is offered off and as two combinations of the Windows key", () => {
+    const t = createTranslator("en");
+    expect(SCREEN_CLIP_SHORTCUTS).toContain("off");
+    expect(screenClipShortcutLabel("off", "windows", t)).toBeNull();
+    expect(screenClipShortcutLabel("win-alt-s", "windows", t)).toBe("Win+Alt+S");
+    expect(screenClipShortcutLabel("win-shift-alt-s", "windows", t)).toBe("Win+Shift+Alt+S");
+  });
+});
+
+/* eslint-disable @typescript-eslint/no-deprecated -- WebKit tells it by the old code only. */
+describe("endsComposition", () => {
+  it("knows the key that ends a composition in both engines", () => {
+    expect(endsComposition({ isComposing: true, keyCode: 13 })).toBe(true);
+    expect(endsComposition({ isComposing: false, keyCode: 229 })).toBe(true);
+    expect(endsComposition({ isComposing: false, keyCode: 13 })).toBe(false);
+  });
+});
+
+describe("undo on the task board", () => {
+  const press = (key: string, mods: Partial<KeyInfo>): KeyInfo => ({
+    key,
+    code: `Key${key.toUpperCase()}`,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ...mods,
+  });
+
+  it("is the editor's keys and never AltGr", () => {
+    expect(matchHistoryKey(press("z", { ctrlKey: true }), "windows")).toBe("undo");
+    expect(matchHistoryKey(press("Z", { ctrlKey: true, shiftKey: true }), "linux")).toBe("redo");
+    expect(matchHistoryKey(press("y", { ctrlKey: true }), "windows")).toBe("redo");
+    expect(matchHistoryKey(press("z", { metaKey: true }), "mac")).toBe("undo");
+    expect(matchHistoryKey(press("z", {}), "windows")).toBeNull();
+    expect(matchHistoryKey(press("z", { ctrlKey: true, altKey: true }), "windows")).toBeNull();
   });
 });

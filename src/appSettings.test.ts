@@ -25,6 +25,8 @@ describe("settings", () => {
       allNotes: "Alle Notizen",
       newNote: "Neue Notiz",
       today: "Notiz für heute",
+      screenClip: "Notiz aus Bildschirmausschnitt",
+      inbox: "Zwischenablage in den Eingang",
       showAll: "Alle Notizen anzeigen",
       arrange: "Haftnotizen ordnen",
       deskSets: "Schreibtisch-Sets",
@@ -62,6 +64,19 @@ describe("settingsWith", () => {
       look: "paper",
     });
   });
+
+  it("hands on where the introduction stands, and nothing when the backend does not say", () => {
+    const view = {
+      language: null,
+      theme: "system" as const,
+      newNoteColor: "mint" as const,
+      colorNames: {},
+      look: "hangar" as const,
+    };
+    expect(settingsWith({ ...view, intro: true }, "hangar", {}).intro).toBe(true);
+    expect(settingsWith({ ...view, intro: true }, "hangar", { intro: false }).intro).toBe(false);
+    expect(settingsWith(view, "hangar", {})).not.toHaveProperty("intro");
+  });
 });
 
 describe("saved settings", () => {
@@ -95,8 +110,11 @@ describe("settingsWith and where sticky notes open (ADR 0043)", () => {
     expect(settingsWith(view, "paper", {})).not.toHaveProperty("openStickies");
     expect(settingsWith({ ...view, listLines: 3 }, "paper", {}).listLines).toBe(3);
     expect(settingsWith(view, "paper", {})).not.toHaveProperty("listLines");
+    expect(settingsWith({ ...view, listPictures: false }, "paper", {}).listPictures).toBe(false);
     expect(settingsWith({ ...view, noteTint: "full" }, "paper", {}).noteTint).toBe("full");
     expect(settingsWith(view, "paper", {})).not.toHaveProperty("noteTint");
+    expect(settingsWith({ ...view, density: "airy" }, "paper", {}).density).toBe("airy");
+    expect(settingsWith(view, "paper", {})).not.toHaveProperty("density");
     const colors = { lightAppearance: "sage", darkAppearance: "ocean", accent: "pink" } as const;
     expect(settingsWith({ ...view, ...colors }, "paper", {})).toMatchObject(colors);
     expect(settingsWith(view, "paper", {})).not.toHaveProperty("accent");

@@ -35,6 +35,7 @@ import {
 } from "./icons";
 import { menuStep } from "./menuKeys";
 import { Named } from "./Named";
+import { endsComposition } from "./shortcuts";
 
 /** Up to this height the window scrolls as a whole, as in styles.css. */
 const SMALL = 360;
@@ -367,7 +368,7 @@ function Picker(props: PickerProps) {
       aria-label={t("chat.model")}
       tabIndex={-1}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || endsComposition(event.nativeEvent)) return;
         event.preventDefault();
         event.stopPropagation();
         if (query !== "" && event.target === field.current) setQuery("");

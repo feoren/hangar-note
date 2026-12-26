@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-take-screen-clip"
+description = "Enables the take_screen_clip command without any pre-configured scope."
+commands.allow = ["take_screen_clip"]
+
+[[permission]]
+identifier = "deny-take-screen-clip"
+description = "Denies the take_screen_clip command without any pre-configured scope."
+commands.deny = ["take_screen_clip"]

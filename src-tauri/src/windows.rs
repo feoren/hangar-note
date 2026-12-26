@@ -62,7 +62,8 @@ use hangar_note_core::replies::{
 };
 use hangar_note_core::requests::{HubAtStart, HubRequest, Requests};
 use hangar_note_core::service::{
-    merge_codes, way, BulkChange, NoteKey, NoteTarget, NotesService, OpenedNote, ServiceError, Way,
+    inbox_deleted, merge_codes, way, BulkChange, NoteKey, NoteTarget, NotesService, OpenedNote,
+    ServiceError, Way,
 };
 use hangar_note_core::settings::{SettingsError, SettingsStore, Theme};
 pub use hangar_note_core::ui::building::BuildFlag as HubBuild;
@@ -168,12 +169,18 @@ pub enum AppError {
     /// An image pasted into a private note or linked by one (ADR 0038).
     #[error(transparent)]
     Image(#[from] ImageError),
+    /// A file attached to a private note (ADR 0065).
+    #[error(transparent)]
+    Attach(#[from] hangar_note_core::attachments::AttachError),
     /// A desk set (ADR 0048).
     #[error(transparent)]
     Sets(#[from] hangar_note_core::sets::SetError),
     /// The locked private notes (ADR 0053).
     #[error(transparent)]
     Locked(#[from] hangar_note_core::locked::views::SessionError),
+    /// A text snippet (ADR 0072).
+    #[error(transparent)]
+    Snippets(#[from] hangar_note_core::snippets::SnippetError),
     /// The shared project notes (ADR 0021).
     #[error(transparent)]
     Vault(#[from] hangar_note_core::vault::VaultError),
@@ -253,6 +260,9 @@ impl AppError {
             Self::Settings(error) => error.storage_code(),
             Self::Export(error) => error.storage_code(),
             Self::Image(ImageError::Notes(error)) => error.storage_code(),
+            Self::Attach(hangar_note_core::attachments::AttachError::Notes(error)) => {
+                error.storage_code()
+            }
             _ => None,
         }
     }
@@ -270,6 +280,7 @@ impl AppError {
                 .storage_code()
                 .map_or(hangar_note_core::notes::INVALID_CODE, StorageCode::as_str),
             Self::Image(error) => error.code(),
+            Self::Attach(error) => error.code(),
             Self::Family(error) => error.code(),
             Self::Notices(error) => error.code(),
             Self::Import(error) => error.code(),
@@ -277,6 +288,7 @@ impl AppError {
             Self::Vault(error) => error.code(),
             Self::Locked(error) => error.code(),
             Self::Sets(error) => error.code(),
+            Self::Snippets(error) => error.code(),
             Self::Move(error) => error.code(),
             Self::Update(code) => code.as_str(),
             Self::Autostart(_) => AUTOSTART_CODE,
@@ -1488,7 +1500,14 @@ pub fn open_sticky<R: Runtime>(
     folder: &NoteFolder,
     id: &str,
 ) -> Result<(), AppError> {
-    open_sticky_with(app, service, folder, id, true)
+    open_sticky_with(app, service, folder, id, true)?;
+    opened_by_person(service, folder, id);
+    Ok(())
+}
+
+/// The person brought a note up in a sticky window, so one that is back was seen (ADR 0074).
+pub fn opened_by_person(service: &NotesService, folder: &NoteFolder, id: &str) {
+    service.sticky_opened(folder, id, &hangar_note_core::capture::local_now().date());
 }
 
 /// [`open_sticky`]; `focus` false builds a window that never asks for the focus (a peek).
@@ -1997,6 +2016,7 @@ pub fn delete_note<R: Runtime>(
         }
     }
     saver.flush(Some(&label));
+    let was_inbox = service.is_inbox(folder, id);
     sticky_tabs::close_and_hand_on(app, service, &key, || {
         match service.delete(folder, &key.id) {
             Ok(()) => {}
@@ -2007,6 +2027,9 @@ pub fn delete_note<R: Runtime>(
         replies.answer(&label, NoteReply::Deleted);
         Ok(())
     })?;
+    if was_inbox {
+        crate::reminders::forget_inbox(app);
+    }
     notify_hub(app);
     Ok(())
 }
@@ -2031,6 +2054,11 @@ pub fn change_notes<R: Runtime>(
         }
         Some(error.code())
     };
+    // Asked before: a deleted note no longer says so.
+    let inboxes: Vec<bool> = notes
+        .iter()
+        .map(|note| service.is_inbox(&note.folder, &note.id))
+        .collect();
     let mut together = Vec::with_capacity(notes.len());
     for (at, note) in notes.iter().enumerate() {
         let Ok(key) = NotesService::key(&note.folder, &note.id) else {
@@ -2073,6 +2101,9 @@ pub fn change_notes<R: Runtime>(
         .into_iter()
         .map(|outcome| outcome.err().and_then(|error| failed(error.into())));
     merge_codes(&mut codes, &together, answers);
+    if inbox_deleted(change, &inboxes, &codes) {
+        crate::reminders::forget_inbox(app);
+    }
     if matches!(change, BulkChange::Color) {
         for (note, code) in notes.iter().zip(&codes) {
             let key = NotesService::key(&note.folder, &note.id);
@@ -2653,6 +2684,29 @@ mod tests {
         assert_eq!(built, 3);
     }
 
+    /// ADR 0074: a note that is back counts as seen only when the person opens it. A sticky window
+    /// loads its note at the start and after outside changes too. Read from the source, as the
+    /// crate has no Tauri mock runtime.
+    #[test]
+    fn only_the_person_opening_a_sticky_note_counts_as_opening_it() {
+        fn body<'a>(source: &'a str, name: &str) -> &'a str {
+            let start = source.find(&format!("fn {name}")).expect(name);
+            source[start..].split("\n}").next().expect(name)
+        }
+        let windows = include_str!("windows.rs");
+        let tabs = include_str!("sticky_tabs.rs");
+        let commands = include_str!("commands.rs");
+        assert!(!body(commands, "get_sticky(").contains("sticky_opened"));
+        assert!(body(commands, "get_sticky(").contains("note_opened"));
+        for name in ["restore<", "peek_sticky<", "open_sticky_with<"] {
+            assert!(!body(windows, name).contains("opened_by_person"), "{name}");
+        }
+        assert!(body(windows, "open_sticky<").contains("opened_by_person("));
+        assert!(body(tabs, "activate<").contains("opened_by_person("));
+        assert!(body(tabs, "attach_by_hand<").contains("opened_by_person("));
+        assert!(body(windows, "opened_by_person(").contains("sticky_opened("));
+    }
+
     /// ADR 0041: a window gets the exact color, not the classic base the file keeps in `color`.
     #[test]
     fn a_sticky_note_is_told_its_exact_color() {
@@ -2906,6 +2960,8 @@ mod tests {
 
     use hangar_note_core::locked::views::SessionError;
     use hangar_note_core::locked::{LockedError, MoveError as LockedMoveError, SlotError};
+    use hangar_note_core::saved_searches::SearchError;
+    use hangar_note_core::snippets::SnippetError;
     use hangar_note_core::to_hangar::team::{Refusal, TeamCode, TeamError};
     use hangar_note_core::vault::moves::MoveError;
     use hangar_note_core::vault::NotesCryptoError;
@@ -2928,6 +2984,7 @@ mod tests {
         let notes = |error: NotesError| AppError::Service(ServiceError::Notes(error));
         let categories = |error: CategoryError| AppError::Service(ServiceError::Categories(error));
         let templates = |error: TemplateError| AppError::Service(ServiceError::Templates(error));
+        let searches = |error: SearchError| AppError::Service(ServiceError::Searches(error));
         let vault = AppError::Vault;
         vec![
             AppError::NotAllowed,
@@ -2969,12 +3026,24 @@ mod tests {
             }),
             AppError::Service(ServiceError::Marks(MarkError::InvalidId)),
             AppError::Service(ServiceError::Marks(MarkError::InvalidDay)),
+            AppError::Service(ServiceError::Marks(MarkError::InvalidSymbol)),
             AppError::Service(ServiceError::Marks(MarkError::InvalidBranch)),
             AppError::Service(ServiceError::Marks(MarkError::TooManyBranches)),
             AppError::Service(ServiceError::Marks(MarkError::Io(DocIo {
                 path: path(),
                 source: io(),
             }))),
+            searches(SearchError::InvalidName("too long")),
+            searches(SearchError::InvalidQuery("too long")),
+            searches(SearchError::Exists),
+            searches(SearchError::Limit),
+            searches(SearchError::Newer),
+            searches(SearchError::Unknown),
+            searches(SearchError::InvalidId),
+            searches(SearchError::Io(DocIo {
+                path: path(),
+                source: io(),
+            })),
             templates(TemplateError::InvalidName("too long")),
             templates(TemplateError::Exists),
             templates(TemplateError::Limit),
@@ -3083,6 +3152,13 @@ mod tests {
             AppError::ImportSession(ImportCommandError::Busy),
             AppError::ImportSession(ImportCommandError::Unknown),
             AppError::Sets(hangar_note_core::sets::SetError::Exists),
+            AppError::Snippets(SnippetError::InvalidKey),
+            AppError::Snippets(SnippetError::InvalidText),
+            AppError::Snippets(SnippetError::Exists),
+            AppError::Snippets(SnippetError::Limit),
+            AppError::Snippets(SnippetError::Newer),
+            AppError::Snippets(SnippetError::Unknown),
+            AppError::Snippets(SnippetError::InvalidId),
             AppError::Locked(SessionError::Busy),
             AppError::Locked(SessionError::NotWatched),
             AppError::Locked(SessionError::NoSetUp),
@@ -3139,7 +3215,9 @@ mod tests {
             )
             | AppError::Autostart(_)
             | AppError::Sets(_)
+            | AppError::Snippets(_)
             // Their own codes are the core's to test.
+            | AppError::Attach(_)
             | AppError::Locked(
                 SessionError::Slot(_)
                 | SessionError::Move(_)
@@ -3154,7 +3232,11 @@ mod tests {
             | AppError::Clipboard(_)
             | AppError::Task(_)
             | AppError::Tauri(_)
-            | AppError::Move(MoveError::Vault(_) | MoveError::Service(_))
+            | AppError::Move(MoveError::Vault(_)
+                | MoveError::Service(_)
+                | MoveError::HasFiles
+                | MoveError::HasImages,
+            )
             | AppError::Import(
                 ImportError::NotLocal
                 | ImportError::NotAFolder
@@ -3217,9 +3299,20 @@ mod tests {
                 | ServiceError::Marks(
                     MarkError::InvalidId
                     | MarkError::InvalidDay
+                    | MarkError::InvalidSymbol
                     | MarkError::InvalidBranch
                     | MarkError::TooManyBranches
                     | MarkError::Io(_),
+                )
+                | ServiceError::Searches(
+                    SearchError::InvalidName(_)
+                    | SearchError::InvalidQuery(_)
+                    | SearchError::Exists
+                    | SearchError::Limit
+                    | SearchError::Newer
+                    | SearchError::Unknown
+                    | SearchError::InvalidId
+                    | SearchError::Io(_),
                 )
                 | ServiceError::Templates(
                     TemplateError::InvalidName(_)
@@ -3300,7 +3393,16 @@ mod tests {
             "invalid-id",
             "invalid",
             "invalid",
+            "invalid",
             "too-large",
+            "io",
+            "search-name-invalid",
+            "search-query-invalid",
+            "search-exists",
+            "search-limit",
+            "search-newer",
+            "not-found",
+            "invalid-id",
             "io",
             "invalid-title",
             "template-exists",
@@ -3389,6 +3491,13 @@ mod tests {
             "busy",
             "unknown-import",
             "set-exists",
+            "snippet-key-invalid",
+            "snippet-text-invalid",
+            "snippet-exists",
+            "snippet-limit",
+            "snippet-newer",
+            "not-found",
+            "invalid-id",
             "busy",
             "session-not-watched",
             "no-set-up",

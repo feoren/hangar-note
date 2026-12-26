@@ -2,6 +2,7 @@
 
 Everything Hangar Note can do, in detail. New here? Start with the [README](../README.md).
 
+- [First steps](#first-steps)
 - [Writing](#writing)
 - [Finding and sorting](#finding-and-sorting)
 - [Sticky notes](#sticky-notes)
@@ -13,6 +14,13 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Command line](#command-line)
 - [Where your notes live](#where-your-notes-live)
+
+## First steps
+
+A new installation starts with three short steps in place of the empty list: write your first note,
+put one on the desktop, and find any command with `Ctrl+K`. Each has its button, in any order.
+_Skip_ or your first note ends them. _First steps_ in the Help menu, or in the command search,
+opens them again.
 
 ## Writing
 
@@ -26,6 +34,31 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Due dates for tasks.** Type `@` in a task and pick _Today_, _Tomorrow_, _Next Monday_ or a day
   of your own. The date stays plain Markdown in the text, such as `@2026-12-01`, and Obsidian's
   calendar dates are read as well.
+- **Dates while you type.** Write "tomorrow 2 pm dentist" and a quiet hint at the end of the line
+  says which task `Tab` would make of it, with its due date and reminder. The date and time stand
+  at the start or the end of the line; where the app is not sure, it offers nothing. A time without
+  a day is never offered. "Friday dentist" and "tomorrow at 9 dentist" work too. So do short forms
+  such as "dentist Mon 2pm" and "Jan 12 at 7pm"; a weekday that does not fit the date written
+  beside it gets no offer. `Ctrl+Z` takes it back in one step, `Escape` hides the hint for that
+  line. It understands the language of the interface, only days ahead, and nothing in code, links,
+  headings or tables. Shared and locked notes have no hint.
+- **Boxes for tips and warnings.** Type `/` and pick _Tip_, _Important_ or _Warning_, or choose
+  one in the command search: a colored box with a symbol and the word. `Enter` goes on in the box,
+  `Enter` on an empty line leaves it. In the text it is a quote starting with `> [!TIP]`,
+  `> [!IMPORTANT]` or `> [!WARNING]`, as on GitHub, so other programs show a readable quote;
+  `[!NOTE]` and `[!CAUTION]` are shown too.
+- **Split and merge.** Select a part of a note, or put the cursor in a section, and choose _Move
+  into its own note_ in the note's menu, the command search or the bar over a selection: the part
+  becomes a note beside it, named after its first line, and a link stays in its place. Select
+  several notes in the list and choose _Merge notes_: a small window shows their order and the new
+  name, each note keeps its title as a heading, links to them follow, and the old notes go to the
+  trash. _Undo_ takes either back, unless one of the notes was changed since. At most 100 notes
+  are merged at once, and notes on the desktop have to come back first.
+- **Task board.** _View_ > _Task board_, or the command search, shows the tasks of the open note
+  in the columns _To do_, _In progress_ and _Done_. Drag a card, or pick it up with Space, move it
+  with the arrows and drop it with Enter. Click a card to change its words; _+ Card_ adds one to a
+  column. Due dates and subtasks show on the cards. The note stays plain text: a task in progress
+  ends with `#doing`. _Back to text_ returns to the editor.
 - **Times and repeating tasks.** After a date, `@` also offers a time and _Daily_, _Weekdays_,
   _Weekly_, _Monthly_ or _Yearly_; in the text they read like `@2026-12-01 09:00 @weekly`. Tick a
   repeating task and the next one appears right above it; one _Undo_ takes both back.
@@ -40,7 +73,30 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   image's lower right corner to change its size, and double-click the corner for the automatic size.
   With the keyboard, the arrow keys on the corner do the same, `Enter` keeps the size, `Escape`
   takes it back. The width stands in the text, as in `![Name|400](...)`.
-  The images lie in the folder `assets` beside your notes, and an export takes them along.
+  The images lie in the folder `assets` beside your notes, and an export takes them along. A note
+  with images cannot be moved to shared notes; remove them first.
+- **Files.** Attach a PDF or any other file to a private note: drop it into the text, type `/` and
+  pick _File_, or choose _Attach file_ in the note's menu or the command search. Hangar Note copies
+  the file, up to 100 MB, into the folder `files` beside your notes; your original stays as it is.
+  The text holds an ordinary Markdown link; a card with name, type and size stands in its place,
+  and the Markdown shows while the cursor is in that line. With the card focused, `Delete` or
+  `Backspace` removes the link (undo brings it back). A click
+  opens documents, pictures, audio and video in their usual program. Everything else, such as
+  programs, scripts, web pages and office files with macros, is only shown in its folder. An export
+  takes the files along. Attached files are not encrypted, so shared and locked notes take none, and
+  a note with files can neither be locked nor moved to shared notes: remove the link first. When
+  you changed a file after attaching it, a click says so and offers _Open anyway_ (only for the types
+  that open) and _Show in folder_; a file another program has open is said so as well. Files in `files` stay there, also after
+  you delete the note; to free the space, delete the folders there that no note links any more
+  (earlier versions of a note may still name them). Importing exported notes brings back neither
+  images nor attached files. Hangar Drive does not sync the `files` and `assets` folders.
+- **A note from a screen area (Windows).** Choose _New note from screen area_ in the tray menu, the
+  _File_ menu or the command search, or turn on its key under _Settings_ (`Win+Alt+S` or
+  `Win+Shift+Alt+S`). The screen stands still and dims: drag over the part you want, or press
+  `Enter` for the whole screen under the pointer; `Escape` or a right click cancels. The picture
+  lands in a new note in _General_, shown briefly on your desktop, and the text in it can be
+  searched. Hangar Note's own windows step aside for the moment. Only the chosen part is stored,
+  nothing goes to the clipboard or over the network. On HDR screens the colors can look different.
 - **Calculations.** End a sum with `=`, as in `Rent: 3 * 450 =`, and its result stands pale
   behind it. `Tab` right behind the `=`, or a click, writes it into the note; otherwise the note
   stays as it is. `+ - * / × ÷ ^`, brackets, percent (`200 + 19 % =` is 238) and currency signs
@@ -62,6 +118,25 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **Find and replace in the note.** `Ctrl+F` in a note opens a narrow bar at its top: it counts and
   marks every match, `Enter` goes to the next one. `Ctrl+H` adds replacing, one match or all at once;
   a single undo takes all of it back. Also in sticky notes, unlocked and shared notes.
+- **An outline for long notes.** From three headings on, a long note shows them beside its text in
+  a wide window, with the section you are in marked. One click goes there, in the editor and in the
+  preview. In a narrow window, press `Ctrl+K` and type a word of the heading.
+- **Fold sections away.** The small arrow behind a heading or `Ctrl+.` hides its section, and again
+  brings it back; the command search folds or opens all at once. Only the view changes: saving,
+  copying, printing and the search always use the whole text, and a match in a folded section opens
+  it. The next time you open the note, all of it is there again.
+- **Only the note.** `F11` hides the sidebar, the list and the tools of the main window. `F11`,
+  `Escape` or the button at the top right bring them back. Warnings stay in sight. Of several notes
+  side by side it shows the one you are in; the others are there again afterwards.
+- **Notes side by side.** The main window shows up to four notes at once in the Hangar look: drag a
+  note from the list onto the open one, onto its edge or onto one of the small pictures at the top,
+  or press `Alt` and click it. The button with the small picture in a note's head changes the
+  layout. Drag a note by its head onto another one to swap the two, or onto a small picture to choose
+  another layout; let go over its own place and nothing changes. A note in the list that is open
+  already swaps places the same way. Drag the gap between notes to resize them, double-click a head
+  to see only that note and again to bring the others back. Each note saves on its own, the frame shows
+  which one the keys and menus act on, and the same notes are there at the next start. In a window
+  too small for them only the one you are in shows. Shared and locked notes open alone.
 - **Quick notes.** `Ctrl+Shift+N` starts a new note that takes its title from its first line until
   you rename it with `F2`.
 - **A new note in one click, from anywhere.** Pin _New note (Hangar Note)_ from the Start menu to
@@ -70,7 +145,8 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   combination or switch it off.
 - **Saved as you type.** There is no save button. If a save fails, one plain sentence at the
   bottom of the window says what happened and what helps, and the text stays in the editor so you
-  can copy it.
+  can copy it. That holds for a new note that could not be made as well: leaving it or quitting
+  tries once more and warns you first.
 - **Line numbers and a status line.** A thin status line shows line, column, the character count
   and your selection, in the notes area and in every sticky note. The switch at its left end shows
   quiet line numbers beside the text. The notes area keeps one choice, all sticky notes together
@@ -89,10 +165,26 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **A note from the clipboard.** `Win+Alt+V` turns the copied text into a note at once, with the
   name of the program in front and the time. It shows briefly without taking the focus. Images,
   files and text a password manager marks as private never become a note.
+- **An inbox note.** Copy text in any program, press the key, and it is added at the end of one
+  note, after a blank line. Choose the note with _Use as inbox note_ in its menu; without one, the
+  first time makes a note called _Inbox_. If that note is in the trash, archived, locked or full,
+  a new inbox is made, so nothing is lost, and the message says why. A silent notification names the note and a click on it opens it; with
+  notifications turned off in Windows you see only the note itself, which shows briefly on the
+  desktop or changes where it already lies. The key is off until you choose one in the settings
+  (`Win+Alt+I` or `Win+Shift+Alt+I`); the tray menu does the same. Text a password
+  manager marks as private is never taken, and earlier versions bring back the note as it was.
 - **Links between notes.** `[[Title]]` points to another note and opens it with one click. Typing
   `[[` suggests titles, and renaming a note updates the links to it. In the main window, _Links to
   this note_ under the open note lists the notes that point to it, naming the project of one from
   elsewhere.
+- **Link suggestions.** When a note's text holds the title of another note, the words get a fine
+  dotted line. Rest the pointer on them, or press `Alt+Shift+Enter`, for a box with _Link_ and
+  _Don't suggest_; `Alt+Enter` links at once. Nothing is offered in code, headings, links or
+  addresses, for short or common titles, or for a title two notes share. _Settings_ switches it off.
+- **A look at a linked note.** Rest the pointer on a `[[link]]`, or press `Alt+Shift+Enter` with
+  the cursor in it, and a small box shows the start of that note and how many tasks are done,
+  without opening it. `Escape` closes it. It works in the main window; web links have none, and a
+  link to a locked note says there is no such note.
 - **Earlier versions.** Hangar Note keeps the last states of each note on this computer, in its own
   folder and never in Hangar's. Text you deleted by mistake comes back with one click, and the text
   you had before restoring is kept as a version too. A switch in the settings turns this off.
@@ -150,6 +242,11 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   </tr>
 </table>
 
+- **Text snippets.** Save texts you type again and again, such as a greeting, under a short key
+  in the settings under _Notes_. Type `;` and the key, then `Enter` or `Tab`, and the text is there;
+  `Escape` keeps what you typed, and one undo brings it back. `{{date}}`, `{{time}}` and
+  `{{cursor}}` work as placeholders. Snippets stay on this computer.
+
 ## Finding and sorting
 
 - **Three levels.** _Private_ holds notes that belong to no project, _Project_ the notes of a
@@ -168,6 +265,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   by due date under _Overdue_, _Today_, _This week_, _Later_ and _No date_, and within each by
   note. A date shows as a small badge, and an overdue one says so in words, not only in red.
   Ticking a task there ticks it in its note; a click jumps to it.
+- **Today.** _Today_ in the sidebar gathers what is overdue and due today, the note of today and
+  the notes you edited last. Tick a task right there; a click on it opens its note at that line.
+- **Calendar.** One month with your open tasks on their due days and the notes of the day. Click a
+  day to see its list below. Drag a task to another day, or press `Space` on it in that list and use
+  the arrow keys, then `Enter`; `Esc` cancels. Only the date changes, and _Undo_ brings it back. In a
+  narrow window the days show dots.
 - **Several notes at once.** `Ctrl+click` adds a note to the selection and `Shift+click` selects a
   range. A bar at the foot of the list colors, files, pins, archives or deletes them together, and
   one _Undo_ takes the whole action back. If an action on many notes takes a moment, the bar shows
@@ -177,6 +280,15 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 - **An archive for finished notes.** _Move to archive_ takes a note out of the list without
   deleting it. Search still finds it, marked as archived, and the archive button at the bottom of
   the sidebar lists every archived note with _Bring back_.
+- **Show again later.** Put a note away until tomorrow, next week, in a month or a day you choose,
+  from its menu or the command search. It waits under _For later_ at the bottom of the sidebar,
+  where you can bring it back or change the day, and search still finds it. On its day it is back
+  at the top of the list and in _Today_. There is no notification; for an hour of the day give a
+  task a due date.
+- **Clean up.** _Clean up_ in the app menu or the command search shows empty notes, notes with the
+  same text and notes that were not changed for half a year and, as far as known, not opened. Nothing is selected for you;
+  what you select goes into the archive or the trash, with _Undo_. Locked, shared and team notes
+  never appear there.
 - **Categories of your own.** Create them with the plus in the sidebar, each in one of the colors,
   and drag a note onto one to file it there. A click on a category filters the list. A note can be
   in several, and small dots in its row show which. Rename a category with `F2` or a double click.
@@ -187,6 +299,11 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
   strength or a hex value) with a preview in light and dark; the app keeps text readable on whatever
   you pick. Up to 24, named, changed and removed in the settings; a note keeps a color you remove.
   An older version of Hangar Note shows the nearest of the first eight colors instead.
+- **A symbol per note.** Put one of 24 small signs before a title, from _Symbol …_ in the note's
+  menu or by its name in the command search. It shows in the list, on cards, in tabs, on the sticky
+  note, in Today, the calendar and the quick search. Hangar sees the note unchanged.
+- **Pictures in the list.** A note with an image shows it small at its row or card. Switch this off
+  in the settings, under Appearance. Locked and team notes show none.
 - **Tools on every row.** Color a note, tick its categories, put it on the desktop or delete it
   right from its row in the list, also with a right click, the menu key or `Shift+F10`.
 - **A trash that forgives.** Deleting moves a note to the trash. Bring it back with _Undo_ or from
@@ -248,7 +365,12 @@ Everything Hangar Note can do, in detail. New here? Start with the [README](../R
 ## Sticky notes
 
 - **Any note on the desktop.** One click puts a note into its own small, frameless window that
-  stays visible next to any program. The header in the note's color moves the window.
+  stays visible next to any program. Its header moves the window.
+- **Only the note at rest.** The buttons of a sticky note show when you point at it or reach them
+  with `Tab`, and step aside while you type. The formatting bar and the status line at its foot come
+  too where no text is below them: in a short note, or at the end of a long one. The text never
+  moves. What you need to know stays in sight: a note that is not saved, was changed elsewhere, is
+  read-only, shared or locked. With touch, a pen or high contrast the buttons always stay.
 - **Several notes in one window.** The plus beside the last tab adds a new note as a tab, and
   _Attach as tab_ in a note's menu in the list adds an existing one. Each tab has its note's color.
   Drag a tab to move it, or give it back a window with _Move to its own window_ in the menu. Choose
@@ -392,6 +514,8 @@ Good to know before you lock something:
   encrypted drive keeps them from someone who takes the PC.
 - **Only on this PC.** The note disappears from Hangar, and with Hangar Drive from your other
   computers too. Locked notes do not travel with Hangar Drive yet.
+- **Saved searches stay readable.** A saved search stays readable even when a note it was made for
+  is locked. Delete it if its words give something away.
 - **What a locked note cannot do:** hold pictures, remind you of due tasks, be printed or exported,
   go to Hangar or be used in a chat with an AI. A note with pictures cannot be locked.
 
@@ -417,12 +541,16 @@ Good to know before you lock something:
   `Ctrl+Minus`; `Ctrl+0` brings the normal size back. The size goes from 70 to 250 percent, shows
   for a moment when it changes, and holds for all notes and sticky notes, also after a restart. Only
   the text and its line numbers change; buttons, lists, cards and prints keep their size.
+- **Lines of a good length.** However wide the main window is, a line stays about 80 characters
+  long. Wide tables and code use the free room beside the text.
 - **Font.** Choose the font of your notes in the settings, where each one shows a sample of itself.
   It applies to the text of all notes, also in sticky notes, on cards and in print; code keeps its
   fixed-width font. The fonts come with the app and work offline. Without a choice, notes use the
   system's font.
 - **Lines in the list.** Choose in the settings, under Appearance, whether a note takes one line
   (title and time), two (with the start of its text) or three (with its first two lines).
+- **Spacing.** Choose _Compact_, _Normal_ or _Airy_ for the list and the sidebar, in the settings
+  under Appearance or in the command search.
 - **Light or dark.** Follow the system or switch with one click at the bottom of the sidebar.
 - **Color themes.** Pick one of twelve in the settings, under Appearance, from Paper to Ocean to
   High contrast, and the accent color for buttons, selection and links. The app remembers one light
@@ -581,6 +709,25 @@ Models on a cloud provider can cost money or quota there.
   </tr>
 </table>
 
+### Ask your notes
+
+_Ask your notes_, in the sidebar, the View menu and the command search, answers a question from all
+your private notes. It needs Hangar, like the chat in a note, and uses the same models.
+
+- **The passages are chosen on this computer.** The app looks for the words of your question in the
+  titles and texts and takes the best matching notes, at most eight. A short note goes whole, of a
+  long one the matching parts and what stands around them.
+- **You see what is sent, and where.** For a model on another computer or in the cloud nothing
+  leaves before you press _Send_: every note and passage is listed, you can leave notes out, and
+  the full text is one click away. If a note changes in the meantime, you are shown the new text
+  first. A model on this computer answers at once and shows what it got.
+- **Sources.** The numbers in the answer open the note at that place.
+- **Never searched:** locked notes, the trash and shared or team notes. The archive only if you
+  tick it. Images and the content of attached files never go along.
+- The words have to occur: a note that says the same thing in other words is not found.
+- If a note of an answer is locked or deleted for good afterwards, the page is emptied.
+- Questions and answers are not stored. _Answer as a new note_ keeps one.
+
 ## Keyboard shortcuts
 
 On macOS (planned) `Cmd` takes the place of `Ctrl`. No shortcut takes a `Ctrl+letter` that the
@@ -592,6 +739,11 @@ editor needs for typing.
   and `Ctrl+Shift+PageDown` move the focused tab
 - `Win+Alt+N` anywhere in Windows: a new sticky note, ready to type in (change it or switch it off
   in the settings; `Win+Shift+Alt+N` is the other choice)
+- `Win+Alt+I` anywhere in Windows, once turned on: add the copied text to the inbox note
+  (`Win+Shift+Alt+I` is the other choice)
+- `;` and a key, then `Enter` or `Tab`: insert a text snippet
+- `Tab` on a line with a recognized date: make it a task; `Escape` hides the hint
+- `Alt+Enter` with the cursor in a link: open the note; `Alt+Shift+Enter`: preview it
 - `F2`: rename the open note, or a color or category in the sidebar
 - `Delete` on a note in the list: move it to the trash
 - `Ctrl+click`, `Shift+click` on notes in the list: select several, `Ctrl+A` selects every note
@@ -605,13 +757,21 @@ editor needs for typing.
 - `Shift+F10` or the menu key: open the menu of a note, a color or a category
 - `Ctrl+1` to `Ctrl+3`: show the level Private, Project or Team
 - `Ctrl+Shift+S`: show or hide the sidebar
+- `Ctrl+K` or `Ctrl+Shift+P` in the main window: find a command by typing, for example "print",
+  "blue" or "desktop"; the arrow keys choose, `Enter` runs it, `Escape` closes the search
+- `F11` in the main window: only the open note, and everything back (macOS: `Shift+Cmd+F`)
+- `Alt+click` or `Alt+Enter` on a note in the list: open it beside the others
+- `F6` and `Shift+F6` with notes side by side: next and previous note; `Shift+F11`: only this note,
+  and all of them back (macOS: `Option+Cmd+Return`)
+- `Ctrl+.` in a note of the main window: fold the section at the cursor away or open it
 - `Ctrl+Plus`, `Ctrl+Minus` or `Ctrl` and the mouse wheel over a note: larger or smaller text
 - `Ctrl+0`: normal text size
 - Hold `Right Ctrl` (or the key you chose) in a note: dictate, once it is turned on
 - `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X`: bold, italic, strikethrough
 - `Ctrl+Shift+H`: heading
 - `Ctrl+Shift+8`, `Ctrl+Shift+9`: bulleted list, checklist item
-- `Ctrl+K`: turn the selected words into a link to a note
+- `Ctrl+K` with words selected in a note: turn them into a link to a note; shared and locked notes
+  have no such links
 - `Escape`: close the bar over the selection; in a sticky note, once more leaves the editor and hides
   the format bar
 
@@ -660,7 +820,8 @@ and keeps the text.
   Hangar keeps them.
 - **Locked notes:** encrypted, in the folder `locked` inside the notes folder. Back it up like your
   notes; without your code a copy opens nothing.
-- **Hangar Note's own data:** colors, color names, categories, sticky note places, settings, the
+- **Hangar Note's own data:** colors, color names, categories, saved searches, text snippets, the
+  days notes were opened, sticky note places, settings, the
   earlier versions of your notes and the trash of shared notes, on Windows under `%LOCALAPPDATA%\com.feoren.hangar-note`.
 
 If another Hangar Note already writes the notes, or the folder cannot be locked, the notes open

@@ -123,5 +123,45 @@
     "name": "a width in a link that is none of an image",
     "text": "[a|400](assets/{hash}.png) ![b|400](https://example.com/x.png)",
     "shown": "[a|400]() ![b|400](https://example.com/x.png)"
+  },
+  {
+    "name": "link to an attached file",
+    "text": "see [Plan.pdf](files/0123456789abcdef0123456789abcdef/Plan.pdf) now",
+    "shown": "see Plan.pdf now"
+  },
+  {
+    "name": "attached file with an encoded name",
+    "text": "[a b (1).txt](files/0123456789abcdef0123456789abcdef/a%20b%20%281%29.txt)",
+    "shown": "a b (1).txt"
+  },
+  {
+    "name": "file link written as an image",
+    "text": "![x](files/0123456789abcdef0123456789abcdef/x.png)",
+    "shown": "x"
+  },
+  {
+    "name": "bare file address",
+    "text": "see files/0123456789abcdef0123456789abcdef/x.pdf here",
+    "shown": "see  here"
+  },
+  {
+    "name": "file and image in one line",
+    "text": "[a.txt](files/0123456789abcdef0123456789abcdef/a.txt) ![c](assets/{hash}.png)",
+    "shown": "a.txt c"
+  },
+  {
+    "name": "a path that only contains the folder",
+    "text": "other/files/0123456789abcdef0123456789abcdef/x.pdf",
+    "shown": "other/files/0123456789abcdef0123456789abcdef/x.pdf"
+  },
+  {
+    "name": "a file address that climbs out",
+    "text": "[x](files/0123456789abcdef0123456789abcdef/%2E%2E)",
+    "shown": "[x](files/0123456789abcdef0123456789abcdef/%2E%2E)"
+  },
+  {
+    "name": "attached file with the address in angle brackets",
+    "text": "see [a.pdf](<files/0123456789abcdef0123456789abcdef/a.pdf>) now",
+    "shown": "see a.pdf now"
   }
 ]

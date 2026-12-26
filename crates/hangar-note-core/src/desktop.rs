@@ -114,7 +114,7 @@ pub fn open_web_page(url: &str) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
-        shell_open(url)
+        shell_open(url.as_ref())
     }
     #[cfg(not(windows))]
     {
@@ -139,12 +139,15 @@ pub fn open_web_page(url: &str) -> io::Result<()> {
 
 /// "open" of `address` through the shell, which hands a web address to the default browser.
 #[cfg(windows)]
-fn shell_open(address: &str) -> io::Result<()> {
+fn shell_open(address: &std::ffi::OsStr) -> io::Result<()> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(std::iter::once(0)).collect() };
-    let verb = wide("open");
+    use std::os::windows::ffi::OsStrExt as _;
+    let wide = |text: &std::ffi::OsStr| -> Vec<u16> {
+        text.encode_wide().chain(std::iter::once(0)).collect()
+    };
+    let verb = wide("open".as_ref());
     let file = wide(address);
     // ShellExecute may hand the address to shell extensions activated through COM, some of which
     // need a single-threaded apartment; Microsoft asks for this initialization first.
@@ -168,7 +171,7 @@ fn shell_open(address: &str) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::other(format!(
-            "the browser did not open (ShellExecute {code})"
+            "nothing opened (ShellExecute {code})"
         )))
     }
 }
@@ -213,6 +216,24 @@ impl Drop for ComApartment {
             // value is not `Send`, so it is dropped where it was made.
             unsafe { windows_sys::Win32::System::Com::CoUninitialize() };
         }
+    }
+}
+
+/// Opens `file` in its default program. Only for a path of the notes store whose type is on the
+/// allow list of attachments (`attachments::action_of`): no shell and no command line, the path is
+/// the one thing handed over.
+pub fn open_file(file: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        shell_open(file.as_os_str())
+    }
+    #[cfg(not(windows))]
+    {
+        #[cfg(target_os = "macos")]
+        let program = PathBuf::from("/usr/bin/open");
+        #[cfg(not(target_os = "macos"))]
+        let program = PathBuf::from("xdg-open");
+        spawn((program, vec![file.as_os_str().to_owned()]))
     }
 }
 

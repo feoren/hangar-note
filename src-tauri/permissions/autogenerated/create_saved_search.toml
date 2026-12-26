@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-create-saved-search"
+description = "Enables the create_saved_search command without any pre-configured scope."
+commands.allow = ["create_saved_search"]
+
+[[permission]]
+identifier = "deny-create-saved-search"
+description = "Denies the create_saved_search command without any pre-configured scope."
+commands.deny = ["create_saved_search"]

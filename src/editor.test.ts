@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cursorStats, type CursorStats } from "./cursorStats";
 import { localIso } from "./dueDates";
-import { createNoteEditor, styleNonce } from "./editor";
+import { createNoteEditor, styleNonce, type EditorOptions } from "./editor";
 import { markHiddenChars } from "./hiddenChars";
 
 const options = {
@@ -433,6 +433,42 @@ function viewIn(parent: HTMLElement): EditorView {
   if (view === null) throw new Error("no view");
   return view;
 }
+
+describe("the text Ctrl+K links (ADR 0059)", () => {
+  const links: EditorOptions["links"] = {
+    exists: () => null,
+    follow: () => undefined,
+    hint: (title) => title,
+    platform: "windows",
+  };
+  const linksSelection = (
+    extra: Partial<EditorOptions>,
+    from: number,
+    to: number,
+    linked = true,
+  ) => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createNoteEditor(parent, {
+      ...options,
+      text: "eins zwei",
+      ...(linked ? { links } : {}),
+      ...extra,
+    });
+    viewIn(parent).dispatch({ selection: EditorSelection.range(from, to) });
+    const answer = editor.linksSelection();
+    editor.destroy();
+    parent.remove();
+    return answer;
+  };
+
+  it("is selected, can be changed, and stands where notes are linked", () => {
+    expect(linksSelection({}, 0, 4)).toBe(true);
+    expect(linksSelection({}, 4, 4)).toBe(false);
+    expect(linksSelection({ readOnly: true }, 0, 4)).toBe(false);
+    expect(linksSelection({}, 0, 4, false)).toBe(false);
+  });
+});
 
 describe("untick all (ADR 0024)", () => {
   it("unticks every task in one change that one undo takes back, code untouched", () => {
