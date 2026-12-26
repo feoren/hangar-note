@@ -4216,9 +4216,13 @@ kbd {
 /* ---- The open note, read like a page ---- */
 
 .note-pane {
-  /* The page: as wide as the room allows up to a comfortable measure, centered beyond it. */
-  --page-max: 960px;
+  /* The page (ADR 0063): lines of about 80 characters, whatever the size of the text, centered in
+     a wider room. What needs more (a table, code) may reach into the free room at its end. */
+  --note-size: calc(15px * var(--note-scale, 1));
+  --measure: calc(44 * var(--note-size));
   --page-pad: clamp(20px, 3vw, 48px);
+  /* The column of the outline, once the note has one and the room for it. */
+  --outline-room: 0px;
   --note-bg: var(--bg);
   --note-head: var(--hover);
   --note-text: var(--text);
@@ -4265,7 +4269,7 @@ kbd {
   align-items: center;
   gap: 4px;
   min-height: 52px;
-  padding: 10px 12px 0 max(var(--page-pad), calc((100% - var(--page-max)) / 2 + var(--page-pad)));
+  padding: 10px 12px 0 max(var(--page-pad), calc((100% - var(--measure)) / 2));
 }
 
 .note-bar .icon-button,
@@ -4299,13 +4303,147 @@ kbd {
 }
 
 /* As wide and at least as high as its pane, so the column of line numbers can be drawn on it from
-   edge to edge; its padding centers the text beyond the measure. */
+   edge to edge; its padding centers the text beyond the measure, further left only where the
+   outline needs its column. `--pane` is the pane's room without its scrollbar (pageRoom.ts). */
 .note-page {
-  --page-inset: max(var(--page-pad), calc((100% - var(--page-max)) / 2 + var(--page-pad)));
+  --page-start: max(
+    var(--page-pad),
+    min(
+      (var(--pane, 100%) - var(--measure)) / 2,
+      var(--pane, 100%) - var(--measure) - var(--outline-room)
+    )
+  );
+  --page-end: max(
+    var(--page-pad),
+    var(--outline-room),
+    calc(var(--pane, 100%) - var(--page-start) - var(--measure))
+  );
+  /* How far a wide table or code reaches beyond the text. */
+  --beyond: calc(var(--page-end) - max(var(--page-pad), var(--outline-room)));
   position: relative;
   isolation: isolate;
   min-height: 100%;
-  padding: 12px var(--page-inset) 32px;
+  padding: 12px var(--page-end) 32px var(--page-start);
+}
+
+/* Beside the text, a press goes into it (editor.ts, `pressBeside`). */
+.note-page:has(> .note-editor:not([hidden])) {
+  cursor: text;
+}
+
+.note-page > :not(.note-editor) {
+  cursor: auto;
+}
+
+/* ---- The outline: the headings at the page's edge (ADR 0063, NoteOutline.tsx) ----
+   It stays in sight while the text scrolls and leaves the room around it to the text. */
+.note-outline {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: none;
+  width: var(--outline-room);
+  pointer-events: none;
+}
+
+.note-outline-box {
+  /* The height of the search bar, below which it begins while that is open. */
+  --find-room: 0px;
+
+  position: sticky;
+  top: calc(14px + var(--find-room));
+  box-sizing: border-box;
+  max-height: calc(100vh - 160px - var(--find-room));
+  margin-inline: 12px 10px;
+  padding: 2px;
+  overflow: hidden auto;
+  pointer-events: auto;
+  scrollbar-width: thin;
+}
+
+.note-page:has(.cm-find) .note-outline-box {
+  --find-room: 39px;
+}
+
+/* With the second row, for replacing. */
+.note-page:has(.cm-find-row + .cm-find-row:not([hidden])) .note-outline-box {
+  --find-room: 73px;
+}
+
+.note-outline ul {
+  margin: 0;
+  padding: 0;
+  border-inline-start: 1px solid color-mix(in srgb, var(--note-muted) 30%, transparent);
+  list-style: none;
+}
+
+.note-outline button {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 8px 4px 12px;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  background: transparent;
+  color: var(--note-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.note-outline button[data-depth="1"] {
+  padding-inline-start: 24px;
+}
+
+.note-outline button[data-depth="2"] {
+  padding-inline-start: 36px;
+}
+
+.note-outline button[data-depth="3"] {
+  padding-inline-start: 48px;
+}
+
+.note-outline button > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.note-outline button:hover {
+  background: color-mix(in srgb, var(--note-text) 7%, transparent);
+  color: var(--note-text);
+}
+
+.note-outline button:focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: -2px;
+}
+
+.note-outline button[aria-current] {
+  color: var(--note-text);
+  font-weight: 600;
+}
+
+.note-outline button[aria-current]::before {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-start: -1px;
+  width: 2px;
+  background: var(--note-accent);
+  content: "";
+}
+
+:where(.note-body[data-wide]) > .note-page:has(> .note-outline) {
+  --outline-room: 224px;
+}
+
+:where(.note-body[data-wide]) > .note-page > .note-outline {
+  display: block;
 }
 
 /* The column of line numbers (lineNumberColumn.ts): a darker surface with a line at its end. */
@@ -4320,8 +4458,7 @@ kbd {
    a wide room stays free at the end. 51 px is the column with its four digits, until it is measured. */
 .note-page[data-numbered]:not(:has(> .note-preview)) {
   --text-start: calc(var(--number-column, 51px) + 12px);
-  padding-inline: var(--text-start)
-    max(var(--page-pad), calc(100% - var(--text-start) - var(--page-max) + 2 * var(--page-pad)));
+  --page-start: var(--text-start);
 }
 
 .note-page[data-numbered]:not(:has(> .note-preview))::before {
@@ -4402,7 +4539,22 @@ kbd {
 /* The editor grows with its text; the page scrolls as one, title included. */
 .notes-area .note-editor .cm-editor {
   height: auto;
-  font-size: calc(15px * var(--note-scale, 1));
+  font-size: var(--note-size);
+}
+
+/* As wide as the page, whatever stands in it. */
+.note-page .cm-content {
+  min-width: 0;
+}
+
+/* Wide tables and long lines of code take the free room beside the text before they scroll or
+   wrap; what is narrower than the text is as wide as the text. */
+.note-page .cm-content > :is(.cm-table-block, .cm-code-block),
+.note-page > .note-preview > :is(.md-table, .md-code, pre) {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: calc(100% + var(--beyond));
 }
 
 .notes-area .note-editor .cm-scroller {
@@ -4417,7 +4569,7 @@ kbd {
 
 .note-preview {
   padding: 0 0 40px;
-  font-size: calc(15px * var(--note-scale, 1));
+  font-size: var(--note-size, calc(15px * var(--note-scale, 1)));
   line-height: 1.6;
   outline: none;
   overflow-wrap: anywhere;
@@ -7445,9 +7597,8 @@ pre.versions-text {
   overflow: auto;
 }
 
-/* hangar's page (`.hangar-editor .note-page`): its --page-pad and 14 px above, 24 px below. */
+/* As hangar's page (`.hangar-editor .note-page`): 14 px above, 24 px below. */
 .paper-sheet .note-page {
-  --page-inset: var(--page-pad);
   padding-block: 14px 24px;
 }
 
@@ -7802,8 +7953,8 @@ pre.versions-text {
   padding-block: 14px 24px;
 }
 
-.layout-hangar .note-editor .cm-editor {
-  font-size: calc(14px * var(--note-scale, 1));
+.layout-hangar .note-pane {
+  --note-size: calc(14px * var(--note-scale, 1));
 }
 
 .hangar-keys {
@@ -8041,6 +8192,80 @@ pre.versions-text {
   .note-bar .bar-divider {
     display: none;
   }
+}
+
+/* ---- The focus mode (ADR 0063): the open note alone ----
+   Its head stays as a quiet strip with what may not go missing: the title where it stands nowhere
+   else, "Not saved", the lock and the way back. Notices, a held draft, the warnings of a locked
+   note and an open chat keep their places. */
+.focus-leave {
+  margin-inline-start: auto;
+}
+
+.notes-shell[data-focus] :is(.shell-side, .edge-toggle, .list-pane, .list-resize),
+/* While words are being dictated the way to stop it stays. */
+.notes-shell[data-focus] .cursor-footer:not(:has(.dictation-button:is([aria-pressed="true"], :disabled))),
+.notes-shell[data-focus] .note-outline,
+.notes-shell[data-focus] .paper-room,
+.notes-shell[data-focus]
+  :is(.hangar-head, .sheet-head, .note-bar, .shared-page-head)
+  > :not(
+    .focus-leave,
+    .hangar-title,
+    .hangar-rename,
+    .note-unsaved,
+    .shared-save-state,
+    .dictation-button[aria-pressed="true"],
+    .locked-sign,
+    .locked-crumb
+  ) {
+  display: none;
+}
+
+.notes-shell[data-focus] .note-page {
+  --outline-room: 0px;
+}
+
+/* The text says it already. */
+.notes-shell[data-focus] .hangar-title:not([data-own]) {
+  visibility: hidden;
+}
+
+/* One column for the note, whatever the layout had. */
+.notes-shell[data-focus] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.notes-shell[data-focus] .notes-area:is(.layout-hangar, .layout-hangar-narrow) {
+  grid-template-areas: "note";
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.notes-shell[data-focus] .note-pane {
+  grid-area: note;
+}
+
+.notes-shell[data-focus]
+  :is(.hangar-head, .sheet-head, .note-bar, .shared-page-head):not(:has(.hangar-rename)) {
+  min-height: 44px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.notes-shell[data-focus] .hangar-editor[data-tint="calm"]::before,
+.notes-shell[data-focus] .layout-hangar-narrow .note-pane[style]::before {
+  display: none;
+}
+
+/* The sheet becomes the page of the window. */
+.notes-shell[data-focus] .paper-sheet {
+  inset: 0;
+  width: auto;
+  border-radius: 0;
+  box-shadow: none;
+  translate: none;
+  animation: none;
 }
 
 /* Reduced motion: only opacity, 80 ms at most, no scaling. */
@@ -10739,7 +10964,6 @@ p.shared-line {
 }
 
 .cm-ai-added {
-  margin: 1px 0;
   border-left: 3px solid var(--note-accent);
   background: color-mix(in srgb, var(--note-accent) 16%, transparent);
 }

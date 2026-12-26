@@ -23,6 +23,8 @@ import {
   selectionKeyLabels,
   chatShortcutLabel,
   findShortcutLabel,
+  focusShortcutLabel,
+  foldShortcutLabel,
   shortcutLabel,
   tableBarShortcutLabel,
   textSizeShortcutLabel,
@@ -143,6 +145,9 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
       `${t("level.private")}, ${t("level.project")}, ${t("level.team")}`,
     ),
     fixed(sidebarShortcutLabel(PLATFORM, t), t("nav.toggle")),
+    // The focus mode, and folding the section at the cursor (ADR 0063).
+    fixed(focusShortcutLabel(PLATFORM, t), t("focus.mode")),
+    fixed(foldShortcutLabel(PLATFORM, t), t("section.toggle")),
     fixed(printShortcutLabel(PLATFORM, t), t("keys.print")),
     // In the open note; F3 goes on in it.
     fixed(findShortcutLabel("find", PLATFORM, t), t("find.menu")),

@@ -35,6 +35,8 @@ const theme = EditorView.theme({
     minWidth: `calc(${String(DIGITS)}ch + 18px)`,
     padding: "0 10px 0 8px",
     fontVariantNumeric: "tabular-nums",
+    // The folded row of a table is a hair high: its number would lie over the next one.
+    overflow: "hidden",
   },
   ".cm-activeLineGutter": { backgroundColor: "transparent" },
   "&.cm-focused .cm-activeLineGutter": { color: "var(--note-text)" },

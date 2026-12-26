@@ -2,6 +2,7 @@
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ENDED_BEFORE } from "./compositionTesting";
 import { createNoteEditor, type EditorOptions, type NoteEditor } from "./editor";
 import { inNote, takeFindKey } from "./findKeys";
 import { translate, type MessageKey } from "./i18n";
@@ -278,6 +279,8 @@ describe("searching in the note", () => {
     const outside = vi.fn();
     it.parent.addEventListener("keydown", outside);
     it.press(it.query(), "Escape", { isComposing: true });
+    // WebKit tells the end of the composition before the key that ended it.
+    it.press(it.query(), "Escape", ENDED_BEFORE);
     expect(it.bar()).not.toBeNull();
     expect(outside).not.toHaveBeenCalled();
   });

@@ -85,6 +85,17 @@ describe("finding commands (ADR 0059)", () => {
   });
 });
 
+describe("commands only a search names (ADR 0063)", () => {
+  const all = [...COMMANDS, { ...command("note", "chapter", "Gehe zu: Papier"), typedOnly: true }];
+  const ids = (query: string) =>
+    sectionsFor(all, query, [], CONTEXTS).flatMap(({ items }) => items.map((item) => item.id));
+
+  it("stay out of the list of an empty field", () => {
+    expect(ids("")).not.toContain("chapter");
+    expect(ids("gehe zu papier")).toEqual(["chapter"]);
+  });
+});
+
 describe("the commands used last", () => {
   it("stand on top of an empty field and nowhere else twice", () => {
     expect(found("", ["new", "print"])).toEqual([

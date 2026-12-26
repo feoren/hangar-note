@@ -104,6 +104,7 @@ import { UnsavedMark } from "./UnsavedMark";
 import { fadeVariables, isFaded } from "./stickyFade";
 import {
   currentPlatform,
+  endsComposition,
   findShortcutLabel,
   matchNoteShortcut,
   shortcutLabel,
@@ -458,7 +459,7 @@ export function SharedNoteWindow({
       if (action === null || action === "newNote") return;
       if (action === "leave") {
         // This Escape ends a composition (Japanese, Chinese), nothing else.
-        if (event.isComposing) return;
+        if (endsComposition(event)) return;
         // The bar over a selection closes first; the next Escape leaves the editor.
         if (!menuOpen && editor.current?.closeFormatBar() === true) {
           event.preventDefault();

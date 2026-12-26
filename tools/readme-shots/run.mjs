@@ -495,41 +495,43 @@ function chatScenes() {
  * Check scenes of the search in a note (editorFind.ts): opened with its key, words typed, `next`
  * times on; `replace` opens the second row too.
  */
-function findScenes() {
-  const field = (index) => `${DOC}.querySelectorAll(".cm-find input")[${index}]`;
-  const fill = (index, text) => ({
+// The search in a note: its fields, and the steps that open and fill them.
+const findField = (index) => `${DOC}.querySelectorAll(".cm-find input")[${index}]`;
+const fillFind = (index, text) => ({
+  run: `(() => {
+    const field = ${findField(index)};
+    field.focus();
+    field.value = ${JSON.stringify(text)};
+    field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true }));
+    return true;
+  })()`,
+  ready: `(${findField(index)}.value === ${JSON.stringify(text)})`,
+});
+const searchNote = (words, { replace = null, next = 0 } = {}) => [
+  {
     run: `(() => {
-      const field = ${field(index)};
-      field.focus();
-      field.value = ${JSON.stringify(text)};
-      field.dispatchEvent(new field.ownerDocument.defaultView.Event("input", { bubbles: true }));
+      const content = ${DOC}.querySelector(".cm-content");
+      const win = content.ownerDocument.defaultView;
+      content.focus();
+      const init = { bubbles: true, cancelable: true, ctrlKey: true };
+      content.dispatchEvent(new win.KeyboardEvent("keydown", ${
+        replace === null
+          ? '{ key: "f", code: "KeyF", ...init }'
+          : '{ key: "h", code: "KeyH", ...init }'
+      }));
       return true;
     })()`,
-    ready: `(${field(index)}.value === ${JSON.stringify(text)})`,
-  });
-  const search = (words, { replace = null, next = 0 } = {}) => [
-    {
-      run: `(() => {
-        const content = ${DOC}.querySelector(".cm-content");
-        const win = content.ownerDocument.defaultView;
-        content.focus();
-        const init = { bubbles: true, cancelable: true, ctrlKey: true };
-        content.dispatchEvent(new win.KeyboardEvent("keydown", ${
-          replace === null
-            ? '{ key: "f", code: "KeyF", ...init }'
-            : '{ key: "h", code: "KeyH", ...init }'
-        }));
-        return true;
-      })()`,
-      ready: shows(".cm-find"),
-    },
-    ...(replace === null ? [] : [fill(1, replace)]),
-    fill(0, words),
-    ...Array(next).fill({
-      run: click(`.cm-find button[aria-label="${uiText("find.next")}"]`),
-      ready: "true",
-    }),
-  ];
+    ready: shows(".cm-find"),
+  },
+  ...(replace === null ? [] : [fillFind(1, replace)]),
+  fillFind(0, words),
+  ...Array(next).fill({
+    run: click(`.cm-find button[aria-label="${uiText("find.next")}"]`),
+    ready: "true",
+  }),
+];
+
+function findScenes() {
   // Pasted after the text; the last line alone holds the words, far below what is in sight.
   const long = {
     run: `(() => {
@@ -553,8 +555,8 @@ function findScenes() {
   })()`;
   const farOff = (words) => [
     long,
-    ...search(words).slice(0, -1),
-    { ...fill(0, words), ready: inSight },
+    ...searchNote(words).slice(0, -1),
+    { ...fillFind(0, words), ready: inSight },
   ];
   const base = { maxBytes: 600 * KB, look: "hangar", check: true };
   const hub = (name, title, steps, more = {}) => ({
@@ -575,22 +577,25 @@ function findScenes() {
   });
   const locked = { page: "sticky.html?window=locked-note-0", boot: shows(".cm-content", "Router") };
   return [
-    hub("find", "Weekly sync", search("the", { next: 1 })),
-    hub("find-replace", "Shell snippets", search("branch", { replace: "tag", next: 1 })),
-    hub("find-marks", "Shell snippets", search("`git")),
-    hub("find-phone", "Weekly sync", search("the", { replace: "a" }), {
+    hub("find", "Weekly sync", searchNote("the", { next: 1 })),
+    hub("find-replace", "Shell snippets", searchNote("branch", { replace: "tag", next: 1 })),
+    hub("find-marks", "Shell snippets", searchNote("`git")),
+    hub("find-phone", "Weekly sync", searchNote("the", { replace: "a" }), {
       width: 420,
       boot: count(".note-row", 7),
     }),
     hub("find-long", "Weekly sync", farOff("**needle")),
     sticky("find-sticky-long", farOff("needle")),
-    sticky("find-sticky", search("the", { next: 1 })),
-    sticky("find-sticky-replace", search("the", { replace: "a" })),
-    sticky("find-sticky-none", search("mountain")),
-    sticky("find-sticky-200", [resizeSticky(200, 160), ...search("the", { next: 1 })]),
-    sticky("find-sticky-200-replace", [resizeSticky(200, 160), ...search("the", { replace: "a" })]),
-    sticky("find-sticky-numbers", search("the"), { storage: { [LINE_NUMBERS_KEY]: "1" } }),
-    sticky("locked-sticky-open-find", search("the", { next: 1 }), locked),
+    sticky("find-sticky", searchNote("the", { next: 1 })),
+    sticky("find-sticky-replace", searchNote("the", { replace: "a" })),
+    sticky("find-sticky-none", searchNote("mountain")),
+    sticky("find-sticky-200", [resizeSticky(200, 160), ...searchNote("the", { next: 1 })]),
+    sticky("find-sticky-200-replace", [
+      resizeSticky(200, 160),
+      ...searchNote("the", { replace: "a" }),
+    ]),
+    sticky("find-sticky-numbers", searchNote("the"), { storage: { [LINE_NUMBERS_KEY]: "1" } }),
+    sticky("locked-sticky-open-find", searchNote("the", { next: 1 }), locked),
   ];
 }
 
@@ -1306,6 +1311,104 @@ function textScenes() {
  * for a print check), set once the scene is ready. The mock reads the scene's name too (mock.ts
  * `SCENE`).
  */
+/** The long note of mock.ts with its outline, a folded section or alone in the window (ADR 0063). */
+const SECTIONS_NOTE = "Handbuch Gartenverein";
+
+const FOLD_TOOLS = {
+  // The button behind the heading "Beete und Wasser".
+  run: `(() => {
+    const line = [...${DOC}.querySelectorAll(".cm-line")].find((each) => each.textContent.includes("Beete und Wasser"));
+    line.querySelector(".cm-fold").click();
+    return true;
+  })()`,
+  ready: shows(".cm-folded"),
+};
+
+const FOCUS_MODE = { keys: ["F11"], ready: shows(".notes-shell[data-focus]") };
+
+function sectionScenes() {
+  const scene = (name, steps, more = {}) => ({
+    name: `sections-${name}`,
+    file: `sections-${name}`,
+    maxBytes: 900 * KB,
+    look: "hangar",
+    check: true,
+    steps: [{ ready: count(".note-row, .card-open", 5) }, ...openNote(SECTIONS_NOTE), ...steps],
+    ...more,
+  });
+  const preview = {
+    run: click(`button[aria-label="${uiText("notes.preview")}"]`),
+    ready: shows(".note-preview h2"),
+  };
+  const numbers = { storage: { "hangar-note.area.lineNumbers": "1" } };
+  // From within the introduction to within the last section, over all that is folded.
+  const selected = {
+    // Again until it stands: the note takes the focus a little after it is open.
+    ready: `(() => {
+      const doc = ${DOC};
+      const lines = [...doc.querySelectorAll(".cm-content .cm-line")].filter((line) => line.textContent.trim() !== "");
+      const texts = (line) => {
+        const walker = doc.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        return walker.nextNode();
+      };
+      doc.querySelector(".cm-content").focus();
+      const [from, to] = [texts(lines[1]), texts(lines.at(-1))];
+      doc.getSelection().setBaseAndExtent(from, Math.min(8, from.length), to, Math.min(3, to.length));
+      return doc.querySelector(".cm-folded-on") !== null;
+    })()`,
+  };
+  const markInSight = {
+    run: `(${DOC}.querySelector(".cm-folded-on").scrollIntoView({ block: "center" }), true)`,
+    ready: shows(".cm-folded-on"),
+  };
+  const find = searchNote("Beete", { next: 1 });
+  const replace = searchNote("Beete", { replace: "Gärten" });
+  const wide = { width: 1920 };
+  const narrow = { width: 420, boot: count(".note-row, .card-open", 5) };
+  const paper = { look: "paper" };
+  return [
+    // Beside the list the page is too narrow for the outline; with the sidebar folded it fits.
+    scene("measure", []),
+    scene("outline", [
+      { run: click(".edge-toggle"), ready: shows('.notes-shell[data-side="closed"]') },
+    ]),
+    scene("outline-wide", [], wide),
+    scene("outline-wide-numbers", [], { ...wide, ...numbers }),
+    scene("preview-wide", [preview], wide),
+    scene("folded", [FOLD_TOOLS]),
+    scene("folded-wide", [FOLD_TOOLS], wide),
+    scene("selected", [FOLD_TOOLS, selected, markInSight]),
+    scene("selected-paper", [FOLD_TOOLS, selected, markInSight], paper),
+    scene("find", find, wide),
+    scene("find-replace", replace, wide),
+    scene("find-paper", find, { ...wide, ...paper }),
+    scene("focus", [], FOCUS_MODE),
+    scene("focus-wide", [], { ...wide, ...FOCUS_MODE }),
+    scene("paper", [], paper),
+    scene("paper-wide", [], { ...wide, ...paper }),
+    scene("paper-focus", [], { ...paper, ...FOCUS_MODE }),
+    {
+      ...SCENES.find(({ name }) => name === "locked"),
+      name: "sections-locked-focus",
+      file: "sections-locked-focus",
+      check: true,
+      zoom: undefined,
+      ...FOCUS_MODE,
+    },
+    {
+      ...SCENES.find(({ name }) => name === "shared-page"),
+      name: "sections-shared-focus",
+      file: "sections-shared-focus",
+      check: true,
+      zoom: undefined,
+      ...FOCUS_MODE,
+    },
+    scene("narrow", [], narrow),
+    scene("narrow-folded", [FOLD_TOOLS], narrow),
+    scene("narrow-focus", [], { ...narrow, ...FOCUS_MODE }),
+  ];
+}
+
 const SCENES = [
   ...textScenes(),
   ...calmScenes(),
@@ -3450,6 +3553,7 @@ const SCENES = [
     ready: shows('.cm-format-bar:not([hidden]) [data-format="bullet"][aria-pressed="true"]'),
   },
 ];
+SCENES.push(...sectionScenes());
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -3575,7 +3679,15 @@ async function closeUp(page, selector) {
 async function press(page, chord) {
   const shift = chord.startsWith("Shift+");
   const key = shift ? chord.slice("Shift+".length) : chord;
-  const codes = { ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, End: 35, Home: 36 };
+  const codes = {
+    ArrowDown: 40,
+    ArrowLeft: 37,
+    ArrowRight: 39,
+    ArrowUp: 38,
+    End: 35,
+    F11: 122,
+    Home: 36,
+  };
   const base = { key, code: key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers: shift ? 8 : 0 };
   await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });

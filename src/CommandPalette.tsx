@@ -106,7 +106,7 @@ export function CommandPalette({
 
   const run = (command: PaletteCommand) => {
     // Deleting is never one Enter away in an empty field.
-    if (command.danger !== true) rememberCommand(command.id);
+    if (command.danger !== true && command.typedOnly !== true) rememberCommand(command.id);
     onClose();
     requestAnimationFrame(command.run);
   };

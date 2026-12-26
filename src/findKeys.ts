@@ -5,6 +5,7 @@
 import { useEffect, type RefObject } from "react";
 
 import type { NoteEditor } from "./editor";
+import { editorSections, type NoteSections, type OutlineStore } from "./outline";
 import { currentPlatform, matchFindShortcut, type FindAction } from "./shortcuts";
 
 const PLATFORM = currentPlatform();
@@ -54,24 +55,33 @@ export function useFindKeys(
   }, [host, editor]);
 }
 
-/** The search of the note a page of its own shows (shared, locked), for the app menu. */
+/**
+ * The note a page of its own shows (shared, locked), for the app menu and the command search: its
+ * search and its sections.
+ */
 export interface PageFind {
   run: (action: FindAction) => void;
   /** Whether replacing is offered, too. */
   writable: boolean;
+  /** Its headings and folding (ADR 0063). */
+  sections: NoteSections;
 }
 
 /** Offers the search of a page's note to the app menu while `shown`. */
 export function usePageFind(
   offer: (find: PageFind | null) => void,
   editor: RefObject<NoteEditor | null>,
-  { shown, writable }: { shown: boolean; writable: boolean },
+  { shown, writable, outline }: { shown: boolean; writable: boolean; outline: OutlineStore },
 ): void {
   useEffect(() => {
     if (!shown) return;
-    offer({ run: (action) => editor.current?.find(action), writable });
+    offer({
+      run: (action) => editor.current?.find(action),
+      writable,
+      sections: editorSections(outline),
+    });
     return () => {
       offer(null);
     };
-  }, [offer, editor, shown, writable]);
+  }, [offer, editor, shown, writable, outline]);
 }

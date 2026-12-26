@@ -22,6 +22,7 @@ import {
   CalendarIcon,
   CopyIcon,
   DesktopIcon,
+  ExpandIcon,
   ExportIcon,
   EyeIcon,
   FolderIcon,
@@ -40,6 +41,7 @@ import {
   MoonIcon,
   NoteIcon,
   NotesIcon,
+  OutlineIcon,
   PaperLookIcon,
   PencilIcon,
   PersonIcon,
@@ -66,7 +68,7 @@ import {
   UpdateIcon,
 } from "./icons";
 import type { MenuItem } from "./PopupMenu";
-import { chatShortcutLabel, shortcutLabel } from "./shortcuts";
+import { chatShortcutLabel, foldShortcutLabel, shortcutLabel } from "./shortcuts";
 import { dotStyle, PLATFORM, type NotesModel } from "./useNotesArea";
 
 export interface PaletteCommand extends CommandText {
@@ -129,6 +131,9 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   settings: { icon: <GearIcon size={SIZE} />, words: "palette.words.settings" },
   searchNotes: { icon: <SearchIcon size={SIZE} />, words: "palette.words.find" },
   sidebar: { icon: <SidebarIcon size={SIZE} /> },
+  focus: { icon: <ExpandIcon size={SIZE} />, words: "palette.words.focus" },
+  fold: { icon: <OutlineIcon size={SIZE} />, words: "palette.words.fold" },
+  heading: { icon: <HeadingIcon size={SIZE} />, words: "palette.words.outline" },
   "level:private": { icon: <PersonIcon size={SIZE} /> },
   "level:project": { icon: <FolderIcon size={SIZE} /> },
   "level:team": { icon: <TeamIcon size={SIZE} /> },
@@ -237,6 +242,7 @@ export function paletteCommands({
 
   return [
     ...(noteShown ? openNoteCommands() : []),
+    ...sectionCommands(),
     ...menuCommands,
     ...(m.canCreate
       ? m
@@ -361,6 +367,48 @@ export function paletteCommands({
             });
           })
         : []),
+    ];
+  }
+
+  /** Folding and the headings of the note in sight, on a page of its own too (ADR 0063). */
+  function sectionCommands(): PaletteCommand[] {
+    const { sections } = m;
+    if (sections === null || (m.view === "browse" && !noteShown)) return [];
+    const { entries } = sections.store.get();
+    if (entries.length === 0) return [];
+    const group = noteShown ? ("note" as const) : ("general" as const);
+    const { fold } = sections;
+    return [
+      ...(fold === null
+        ? []
+        : (
+            [
+              ["toggle", "section.toggle"],
+              ["foldAll", "section.foldAll"],
+              ["openAll", "section.openAll"],
+            ] as const
+          ).map(([action, name]) =>
+            make({
+              id: `fold:${action}`,
+              group,
+              label: t(name),
+              shortcut: action === "toggle" ? foldShortcutLabel(PLATFORM, t) : undefined,
+              run: () => {
+                fold(action);
+              },
+            }),
+          )),
+      ...entries.map(({ line, text }) =>
+        make({
+          id: `heading:${String(line)}`,
+          group,
+          label: t("palette.goTo", { name: text }),
+          typedOnly: true,
+          run: () => {
+            sections.jump(line);
+          },
+        }),
+      ),
     ];
   }
 

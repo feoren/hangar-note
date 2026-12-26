@@ -26,6 +26,7 @@ import {
 } from "@codemirror/view";
 
 import { blockText } from "./blockInsert";
+import { shownFrames } from "./editorFold";
 import { createTranslator, detectLanguage } from "./i18n";
 import { lineIcon, type IconShape } from "./lineIcon";
 import { matchTableBarShortcut } from "./shortcuts";
@@ -521,8 +522,8 @@ const drawing = ViewPlugin.fromClass(
     decorations: (value) => value.drawn.decorations,
     provide: (self) => [
       EditorView.outerDecorations.of((view) => view.plugin(self)?.drawn.cells ?? Decoration.none),
-      EditorView.blockWrappers.of(
-        (view) => view.plugin(self)?.drawn.wrappers ?? BlockWrapper.set([]),
+      EditorView.blockWrappers.of((view) =>
+        shownFrames(view, view.plugin(self)?.drawn.wrappers ?? BlockWrapper.set([])),
       ),
     ],
   },
@@ -532,7 +533,13 @@ const rule = "1px solid color-mix(in srgb, var(--note-text) 24%, transparent)";
 
 const theme = EditorView.theme({
   // The rows inside make one table of their own, as wide as they need.
-  ".cm-table-block": { margin: "4px 0", borderCollapse: "collapse", overflowX: "auto" },
+  // Space above and below only as padding: CodeMirror does not count margins (editorMargins.test.ts).
+  ".cm-table-block": {
+    margin: "0",
+    padding: "4px 0",
+    borderCollapse: "collapse",
+    overflowX: "auto",
+  },
   ".cm-table-line, .cm-ai-row": { display: "table-row" },
   ".cm-ai-row": { background: "color-mix(in srgb, var(--note-accent) 16%, transparent)" },
   ".cm-table-cell": {

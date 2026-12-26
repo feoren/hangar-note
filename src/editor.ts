@@ -95,6 +95,14 @@ import {
 import { formatChange, type Format } from "./editorFormat";
 import { closeFormatBar, formatBar, type EditorFormatBar } from "./editorFormatBar";
 import { foundIn, foundMoved, noteFind } from "./editorFind";
+import {
+  foldSections,
+  openAt,
+  openHidden,
+  sections,
+  shownFrames,
+  type SectionOptions,
+} from "./editorFold";
 import { cancelImageSize } from "./editorImageSize";
 import {
   imagePaste,
@@ -125,6 +133,7 @@ import {
   type LinkSpan,
 } from "./links";
 import { editorText, fencedBody, taskMarkOffset } from "./noteText";
+import type { FoldAction } from "./outline";
 import { lineIcon } from "./lineIcon";
 import { lineNumberColumn } from "./lineNumberColumn";
 import {
@@ -179,6 +188,15 @@ export interface NoteEditor {
   refreshLinks: () => void;
   /** Puts the cursor on line `index` (0-based; after a task's box) and scrolls it into view. */
   revealLine: (index: number) => void;
+  /** Goes to the heading on line `index` (0-based), with its section below it (ADR 0063). */
+  revealHeading: (index: number) => void;
+  /** Folds sections away or opens them (ADR 0063); `false` when there was nothing to do. */
+  foldSections: (action: FoldAction) => boolean;
+  /**
+   * The 0-based line one is at: the cursor's while it is in sight between `from` and `to` (the
+   * page's edges on the screen), else the topmost one.
+   */
+  sectionLine: (sight: { from: number; to: number }) => number;
   /**
    * Unticks every ticked task (ADR 0024) as one change, so one undo brings all ticks back; code
    * blocks stay as they are. Answers how many were unticked: 0 while read only or with none.
@@ -301,6 +319,8 @@ export interface EditorOptions {
   images?: EditorImages;
   /** Instead of `images`, for a note that takes none: called when an image is pasted. */
   onImageRefused?: () => void;
+  /** The headings for an outline and folding the sections (ADR 0063); without it, neither. */
+  sections?: SectionOptions;
   /** The format bar over a selection (ADR 0040); without it, none shows. */
   formatBar?: EditorFormatBar;
 }
@@ -308,6 +328,8 @@ export interface EditorOptions {
 /** Texts up to this many UTF-16 units are recounted at once; longer ones after a pause. */
 const RECOUNT_AT_ONCE = 50_000;
 const RECOUNT_DELAY_MS = 200;
+/** The room above a heading the outline jumped to. */
+export const HEADING_MARGIN = 16;
 
 // Colors only via tokens (styles.css and the note's tone), so the theme switches without a new
 // editor.
@@ -1092,7 +1114,8 @@ function completions(
 const codeTheme = EditorView.theme({
   ".cm-code-block": {
     position: "relative",
-    margin: "2px 0",
+    // No vertical margin: CodeMirror does not count it, and clicks below would miss their line.
+    margin: "0",
     padding: "2px 10px",
     borderRadius: "6px",
     backgroundColor: codeTint(),
@@ -1242,12 +1265,12 @@ function codeBlocks(view: EditorView, copy: EditorCodeCopy | undefined): CodeBlo
         const first = doc.lineAt(node.from);
         const end = doc.lineAt(node.to);
         const active = head >= first.from && head <= end.to;
-        // A wrapper holds the lines that start inside it, so it reaches to the next line.
+        // A wrapper holds the lines that start inside it or at its end: the next line stays out.
         wrappers.push(
           BlockWrapper.create({
             tagName: "div",
             attributes: { class: active ? "cm-code-block cm-code-block-active" : "cm-code-block" },
-          }).range(first.from, Math.min(end.to + 1, doc.length)),
+          }).range(first.from, end.to),
         );
         for (let number = first.number; number <= end.number; number += 1) {
           lines.push(codeLine.range(doc.line(number).from));
@@ -1285,8 +1308,8 @@ function codeBlockPlugin(copy: EditorCodeCopy | undefined): Extension {
     {
       decorations: (value) => value.blocks.decorations,
       provide: (self) =>
-        EditorView.blockWrappers.of(
-          (view) => view.plugin(self)?.blocks.wrappers ?? BlockWrapper.set([]),
+        EditorView.blockWrappers.of((view) =>
+          shownFrames(view, view.plugin(self)?.blocks.wrappers ?? BlockWrapper.set([])),
         ),
     },
   );
@@ -1516,6 +1539,24 @@ function cursorReporter(onCursor: ((stats: CursorStats) => void) | undefined) {
 /** Marks a change that came from outside and is therefore not to be saved. */
 const fromOutside = Annotation.define<boolean>();
 
+/** A press beside the text, on the page around the editor, counts as one in the line next to it. */
+function pressBeside(view: EditorView): () => void {
+  const page = view.dom.closest<HTMLElement>(".note-page");
+  const press = (event: MouseEvent) => {
+    if (event.target !== page || event.button !== 0) return;
+    // The title and the links keep the room beside them; from the text on it is the text's.
+    if (event.clientY < view.contentDOM.getBoundingClientRect().top || view.dom.closest("[hidden]"))
+      return;
+    event.preventDefault();
+    // The editor's own handling, with everything it can: a drag selects, Shift extends.
+    view.contentDOM.dispatchEvent(new MouseEvent("mousedown", event));
+  };
+  page?.addEventListener("mousedown", press);
+  return () => {
+    page?.removeEventListener("mousedown", press);
+  };
+}
+
 /** Whether `at` lies between the two halves of a surrogate pair. */
 function splitsPair(text: string, at: number): boolean {
   return /[\uD800-\uDBFF]/.test(text.charAt(at - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(at));
@@ -1621,6 +1662,9 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
         options.calc === undefined ? [] : calculations(options.calc),
         options.dateHint === undefined ? [] : dateHint(options.dateHint),
         images(),
+        options.sections === undefined
+          ? []
+          : sections(options.sections, (tr) => tr.annotation(fromOutside) === true),
         quietMarkdown({
           links: options.links !== undefined,
           image: options.images?.words.image ?? null,
@@ -1651,10 +1695,11 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
   };
   const view = new EditorView({ parent, state: state(options.text) });
   cursor.report(view, true);
+  const unwatchPresses = pressBeside(view);
   const unwatchScrolling = watchScrolling(view, () => {
     chatFollows = false;
   });
-  return {
+  const own: NoteEditor = {
     focus: () => {
       view.focus();
     },
@@ -1718,9 +1763,35 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
       const at = offset === null ? line.from : Math.min(line.to, line.from + offset + 3);
       view.dispatch({
         selection: EditorSelection.cursor(at),
-        effects: EditorView.scrollIntoView(at, { y: "center" }),
+        effects: [
+          ...(options.sections === undefined ? [] : openAt(view.state, at)),
+          EditorView.scrollIntoView(at, { y: "center" }),
+        ],
       });
       view.focus();
+    },
+    revealHeading: (index) => {
+      const at = view.state.doc.line(Math.min(Math.max(index + 1, 1), view.state.doc.lines)).from;
+      view.dispatch({
+        selection: EditorSelection.cursor(at),
+        effects: [
+          ...openAt(view.state, at),
+          EditorView.scrollIntoView(at, { y: "start", yMargin: HEADING_MARGIN }),
+        ],
+      });
+      view.focus();
+    },
+    foldSections: (action) => options.sections !== undefined && foldSections(view, action),
+    sectionLine: (sight) => {
+      const { doc, selection } = view.state;
+      const { head } = selection.main;
+      // While one writes, the section is the cursor's; scrolled away from it, the one on top.
+      const cursorAt = view.hasFocus ? view.coordsAtPos(head) : null;
+      if (cursorAt !== null && cursorAt.bottom > sight.from && cursorAt.top < sight.to) {
+        return doc.lineAt(head).number - 1;
+      }
+      const height = sight.from + HEADING_MARGIN + 8 - view.documentTop;
+      return doc.lineAt(view.lineBlockAtHeight(height).from).number - 1;
     },
     untickAll: () => {
       // A dispatch is not stopped by `readOnly`, so a read-only note keeps its ticks.
@@ -1738,15 +1809,27 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     pendingImages: () => pendingImages(view),
     dictate: (text) => {
       if (view.state.readOnly) return false;
-      const { from, to } = view.state.selection.main;
+      const { from: start, to } = view.state.selection.main;
+      // Nobody sees all of what is selected: open it and write behind it (ADR 0063).
+      const hidden = openHidden(view.state, { from: start, to });
+      const from = hidden === null ? start : to;
+      const after = view.state.sliceDoc(to, to + 2);
+      // In front of a line that only its start makes a heading or a list, the words get their own.
+      const ownLine =
+        hidden !== null &&
+        text.trim() !== "" &&
+        after !== "" &&
+        !after.startsWith("\n") &&
+        view.state.doc.lineAt(to).from === to;
       const insert = dictationInsert(
         view.state.sliceDoc(Math.max(0, from - 2), from),
-        view.state.sliceDoc(to, to + 2),
+        ownLine ? "\n" : after,
         text,
       );
       view.dispatch({
-        changes: { from, to, insert },
+        changes: { from, to, insert: ownLine ? `${insert}\n` : insert },
         selection: EditorSelection.cursor(from + insert.length),
+        effects: hidden ?? [],
         userEvent: "input.dictation",
         annotations: isolateHistory.of("full"),
         scrollIntoView: true,
@@ -1825,8 +1908,13 @@ export function createNoteEditor(parent: HTMLElement, options: EditorOptions): N
     destroy: () => {
       dropChat();
       unwatchScrolling();
+      unwatchPresses();
       cursor.stop();
+      const store = options.sections?.store;
+      if (store?.editor() === own) store.attach(null);
       view.destroy();
     },
   };
+  options.sections?.store.attach(own);
+  return own;
 }

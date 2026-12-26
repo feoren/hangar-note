@@ -19,6 +19,13 @@ const model: KeyListModel = {
 const dictationEntries = (entries: ReturnType<typeof keyList>) =>
   entries.filter(({ label }) => label === "dictation.button");
 
+describe("the keys of a long note (ADR 0063)", () => {
+  it("lists the focus mode and folding", () => {
+    const labels = keyList(model).map(({ label }) => label);
+    expect(labels).toEqual(expect.arrayContaining(["focus.mode", "section.toggle"]));
+  });
+});
+
 describe("the dictation key in the list of shortcuts (ADR 0049)", () => {
   it("is left out while dictation is off", () => {
     expect(dictationEntries(keyList(model))).toEqual([]);

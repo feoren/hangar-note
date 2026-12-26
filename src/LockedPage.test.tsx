@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { ENDED_BEFORE } from "./compositionTesting";
 import { createTranslator, I18nContext } from "./i18n";
 import { LockedArea } from "./lockedArea";
 import {
@@ -90,6 +91,8 @@ async function page(status: LockedStatus, { layout = "hangar", narrow = false }:
     openPlace: vi.fn(),
     backToNotes: vi.fn(),
     setPageFind: vi.fn(),
+    focusMode: false,
+    setFocusMode: vi.fn(),
   };
   /** The page in this place; the window may change it later. */
   const draw = (place: Place) => {
@@ -555,12 +558,19 @@ it("lies as cards on paper's table and opens as a sheet over them", async () => 
     "true",
   ]);
   expect(one(".sheet-head").textContent).toContain(t("locked.sticky"));
-  act(() => {
-    one(".cm-content").dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-  });
-  await settle();
+  const escape = (init: KeyboardEventInit = {}) => {
+    act(() => {
+      one(".cm-content").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init }),
+      );
+    });
+    return settle();
+  };
+  // An Escape that ends a composition closes nothing.
+  await escape({ isComposing: true });
+  await escape(ENDED_BEFORE);
+  expect(backend.lockedClose).not.toHaveBeenCalled();
+  await escape();
   expect(backend.lockedClose).toHaveBeenCalledTimes(1);
   expect(area.get().opened).toBeNull();
   expect(document.querySelector(".paper-sheet")).toBeNull();

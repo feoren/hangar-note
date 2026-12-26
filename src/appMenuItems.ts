@@ -19,6 +19,7 @@ import { LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   editShortcutLabel,
   findShortcutLabel,
+  focusShortcutLabel,
   hubShortcutLabel,
   levelShortcutLabel,
   paletteShortcutLabels,
@@ -29,6 +30,13 @@ import { PLATFORM, type NotesModel } from "./useNotesArea";
 
 export interface SidebarState {
   shown: boolean;
+  toggle: () => void;
+}
+
+/** The focus mode (ADR 0063): offered while a note is in sight. */
+export interface FocusState {
+  on: boolean;
+  offered: boolean;
   toggle: () => void;
 }
 
@@ -75,6 +83,7 @@ export function appMenuGroups(
   help: HelpActions,
   openDeskSets: () => void,
   openPalette: () => void,
+  focus: FocusState,
 ): AppMenuGroup[] {
   const { t } = m;
   const separator = (key: string): AppMenuItem => ({ type: "separator", key });
@@ -211,6 +220,15 @@ export function appMenuGroups(
       shortcut: sidebarShortcutLabel(PLATFORM, t),
       checked: side.shown,
       run: side.toggle,
+    },
+    {
+      type: "action",
+      id: "focus",
+      label: t("focus.mode"),
+      shortcut: focusShortcutLabel(PLATFORM, t),
+      checked: focus.on,
+      disabled: !focus.offered,
+      run: focus.toggle,
     },
     separator("sep-levels"),
     ...m.levelTabs.map((tab, index): AppMenuItem => ({

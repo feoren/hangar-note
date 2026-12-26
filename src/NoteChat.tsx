@@ -220,6 +220,7 @@ export function NoteChat(props: NoteChatProps) {
     };
   }, [shown, controller]);
 
+  const leaveRef = useRef(() => {});
   const reachable = offered || shown;
   useEffect(() => {
     if (!reachable) return;
@@ -227,7 +228,8 @@ export function NoteChat(props: NoteChatProps) {
       if (!matchChatShortcut(event, PLATFORM) || behindDialog(anchor.current)) return;
       event.preventDefault();
       event.stopPropagation();
-      onOpenChange(hidden ? true : !open);
+      if (hidden || !open) onOpenChange(true);
+      else leaveRef.current();
     };
     window.addEventListener("keydown", onKey, true);
     return () => {
@@ -241,11 +243,38 @@ export function NoteChat(props: NoteChatProps) {
   const toQuestion = useCallback(() => {
     if (!focusOn(input.current) && !focusOn(decision.current)) focusOn(consent.current);
   }, []);
+  // Closing gives it back to what had it before, else to the text (`leave`).
+  const before = useRef<HTMLElement | null>(null);
+  const leaving = useRef(false);
   useEffect(() => {
-    if (open && !hidden) toQuestion();
+    if (!open || hidden) return;
+    const active = document.activeElement;
+    if (section.current?.contains(active) !== true) {
+      before.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    }
+    toQuestion();
   }, [open, hidden, toQuestion]);
   // Noted before the panel is drawn anew: what goes with a step takes the focus with it.
   const inside = useRef(false);
+  /** Closes the panel; noted now, as the focus is lost with the panel. */
+  const leave = () => {
+    leaving.current = section.current?.contains(document.activeElement) === true;
+    onOpenChange(false);
+  };
+  useEffect(() => {
+    leaveRef.current = leave;
+  });
+  // Also once a proposal is decided that kept a closed panel in sight (`inside`).
+  useLayoutEffect(() => {
+    if (shown) return;
+    const left = leaving.current || inside.current;
+    leaving.current = false;
+    inside.current = false;
+    const active = document.activeElement;
+    if (!left || (active !== null && active !== document.body)) return;
+    if (before.current?.isConnected === true && focusOn(before.current)) return;
+    host.editor()?.focus();
+  }, [shown, host]);
   useEffect(
     () =>
       controller.subscribe(() => {
@@ -318,7 +347,7 @@ export function NoteChat(props: NoteChatProps) {
           // One step each: the run, then the panel. A proposal is not thrown away by a key.
           if (busy) controller.stop();
           else if (phase.kind === "consent") controller.decline();
-          else if (phase.kind !== "proposal") onOpenChange(false);
+          else if (phase.kind !== "proposal") leave();
         }}
       >
         <p className="sr-only" role="status">
@@ -332,9 +361,7 @@ export function NoteChat(props: NoteChatProps) {
             className="icon-button"
             aria-label={t("chat.close")}
             title={t("chat.close")}
-            onClick={() => {
-              onOpenChange(false);
-            }}
+            onClick={leave}
           >
             <CloseIcon />
           </button>

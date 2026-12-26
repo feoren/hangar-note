@@ -61,6 +61,8 @@ export type LockedHost = Pick<
   | "openPlace"
   | "backToNotes"
   | "setPageFind"
+  | "focusMode"
+  | "setFocusMode"
 >;
 
 interface PageProps {

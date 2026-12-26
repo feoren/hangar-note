@@ -128,6 +128,7 @@ import { UnsavedMark } from "./UnsavedMark";
 import { fadeVariables, isFaded } from "./stickyFade";
 import {
   currentPlatform,
+  endsComposition,
   findShortcutLabel,
   matchNoteShortcut,
   matchPrintShortcut,
@@ -854,7 +855,7 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
       if (action === null) return;
       if (action === "leave") {
         // This Escape ends a composition (Japanese, Chinese), nothing else.
-        if (event.isComposing) return;
+        if (endsComposition(event)) return;
         // A size being changed at an image is taken back first (ADR 0038).
         if (!menuOpen && editor.current?.cancelImageSize() === true) {
           event.preventDefault();

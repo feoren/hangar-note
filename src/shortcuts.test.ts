@@ -27,6 +27,10 @@ import {
   matchPaletteKey,
   matchPaletteShortcut,
   matchPrintShortcut,
+  matchFocusShortcut,
+  matchFoldShortcut,
+  focusShortcutLabel,
+  foldShortcutLabel,
   paletteShortcutLabels,
   matchRowShortcut,
   matchSidebarShortcut,
@@ -357,6 +361,45 @@ describe("the command search (ADR 0059)", () => {
     ]);
     // Shift+Home selects in the field.
     expect(matchPaletteKey(press({ key: "Home", shift: true }))).toBeNull();
+  });
+});
+
+describe("folding and the focus mode (ADR 0063)", () => {
+  it("folds with the dot as typed, wherever its key is", () => {
+    expect(matchFoldShortcut(press({ key: ".", code: "Period", ctrl: true }), "windows")).toBe(
+      true,
+    );
+    // French: the dot needs Shift and has another key.
+    const french = { key: ".", code: "Comma", ctrl: true, shift: true };
+    expect(matchFoldShortcut(press(french), "linux")).toBe(true);
+    expect(matchFoldShortcut(press({ key: ".", code: "Period", meta: true }), "mac")).toBe(true);
+    for (const keys of [
+      { key: "." },
+      { key: ".", ctrl: true, alt: true },
+      { key: ":", ctrl: true },
+    ]) {
+      expect(matchFoldShortcut(press(keys), "windows"), JSON.stringify(keys)).toBe(false);
+    }
+  });
+
+  it("switches the focus mode with F11 alone, on macOS with Shift+Cmd+F", () => {
+    expect(matchFocusShortcut(press({ key: "F11" }), "windows")).toBe(true);
+    expect(matchFocusShortcut(press({ key: "F11" }), "linux")).toBe(true);
+    for (const more of [{ ctrl: true }, { shift: true }, { alt: true }, { meta: true }]) {
+      expect(matchFocusShortcut(press({ key: "F11", ...more }), "windows")).toBe(false);
+    }
+    const mac = press({ key: "f", code: "KeyF", shift: true, meta: true });
+    expect(matchFocusShortcut(mac, "mac")).toBe(true);
+    expect(matchFindShortcut(mac, "mac")).toBeNull();
+    expect(matchFocusShortcut(press({ key: "F11" }), "mac")).toBe(false);
+  });
+
+  it("names both keys", () => {
+    const t = createTranslator("de");
+    expect(foldShortcutLabel("windows", t)).toBe("Strg+.");
+    expect(foldShortcutLabel("mac", t)).toBe("\u2318.");
+    expect(focusShortcutLabel("windows", t)).toBe("F11");
+    expect(focusShortcutLabel("mac", t)).toBe("\u21e7\u2318F");
   });
 });
 
