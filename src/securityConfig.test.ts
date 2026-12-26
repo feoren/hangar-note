@@ -717,3 +717,17 @@ describe("dictation (ADR 0049)", () => {
     ]);
   });
 });
+
+describe("the capabilities", () => {
+  const dir = join(import.meta.dirname, "..", "src-tauri", "capabilities");
+
+  it.each(["allow-set-note-symbol", "allow-read-note-thumbnail"])(
+    "gives %s to the notes area alone",
+    (permission) => {
+      const holders = readdirSync(dir).filter((file) =>
+        readFileSync(join(dir, file), "utf8").includes(`"${permission}"`),
+      );
+      expect(holders).toEqual(["hub.json"]);
+    },
+  );
+});

@@ -1480,7 +1480,72 @@ function sectionScenes() {
   ];
 }
 
+/** The list with symbols, pictures and each spacing (ADR 0079 to 0081), check only. */
+function markScenes() {
+  const scene = (name, more = {}, steps = []) => ({
+    name,
+    file: `hangar-note-${name}`,
+    check: true,
+    maxBytes: 600 * KB,
+    look: "hangar",
+    steps: [
+      { ready: count(".note-row, .card-open", 5) },
+      { ready: count(".note-picture img, .card-picture img", 2) },
+      ...steps,
+      { run: BLUR, ready: "true" },
+    ],
+    ...more,
+  });
+  const narrow = { width: 420, boot: count(".note-row, .card-open", 5) };
+  const menu = [
+    {
+      run: `(() => {
+        ${DOC}.querySelector(".note-item, .paper-card").dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 420, clientY: 120 }),
+        );
+        return true;
+      })()`,
+      ready: shows(".popup-menu .menu-label", uiText("symbol.menu")),
+    },
+    { run: click(".popup-menu button", uiText("symbol.menu")), ready: shows(".symbol-picker") },
+  ];
+  return [
+    scene("marks"),
+    scene("marks-compact"),
+    scene("marks-airy"),
+    scene("marks-narrow", narrow),
+    scene("marks-narrow-compact", narrow),
+    scene("marks-paper", { look: "paper" }),
+    scene("marks-paper-compact", { look: "paper" }),
+    scene("marks-paper-airy", { look: "paper" }),
+    scene("marks-paper-narrow", { look: "paper", ...narrow }),
+    { ...scene("marks-menu"), steps: [{ ready: count(".note-row", 5) }, ...menu] },
+    {
+      ...scene("marks-settings"),
+      steps: [
+        { ready: count(".note-row", 5) },
+        {
+          run: click('.nav-foot-button[data-focus-id="settings"]'),
+          ready: count(".settings-tab", 6),
+        },
+        {
+          run: click('[data-section="appearance"]'),
+          ready: count("[data-section='appearance'][aria-selected='true']", 1),
+        },
+        {
+          run: `(() => {
+            ${DOC}.querySelector('input[name="listPictures"]').scrollIntoView({ block: "center" });
+            return true;
+          })()`,
+          ready: "true",
+        },
+      ],
+    },
+  ];
+}
+
 const SCENES = [
+  ...markScenes(),
   ...["empty", "review", "many", "message", "answer", "nothing", "error"].flatMap((state) => [
     askScene(state),
     askScene(state, 420),

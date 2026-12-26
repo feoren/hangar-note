@@ -17,6 +17,7 @@ import { todayTitle } from "./templates";
 import { useNoteRows } from "./useNoteRows";
 import { useTaskList, type TickTask } from "./useTaskList";
 import { useToday } from "./useToday";
+import { SymbolMark } from "./symbolIcons";
 
 const RECENT = 5;
 
@@ -89,7 +90,10 @@ export function TodayPage(props: TodayPageProps) {
             onOpenNote({ folder: { path: row.path }, id: row.id });
           }}
         >
-          <span className="day-note-title">{row.title}</span>
+          <span className="day-note-title">
+            <SymbolMark symbol={row.symbol} />
+            {row.title}
+          </span>
           <span className="day-item-note">
             {mixed && `${projectLabel({ path: row.path })} · `}
             {row.updatedAt !== null && relativeTime(row.updatedAt, now, language)}

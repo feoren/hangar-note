@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 
 import { categoryNameProblem, MAX_CATEGORY_NAME_LENGTH, type NameProblem } from "./categories";
 import { BookmarkIcon } from "./icons";
-import { matchCategoryShortcut } from "./shortcuts";
+import { matchCategoryShortcut, endsComposition } from "./shortcuts";
 import type { NotesModel } from "./useNotesArea";
 
 export function SavedSearchList({
@@ -143,6 +143,7 @@ function SearchRename({
           setProblem(null);
         }}
         onKeyDown={(event) => {
+          if (endsComposition(event.nativeEvent)) return;
           if (event.key === "Enter") {
             event.preventDefault();
             const value = event.currentTarget.value;

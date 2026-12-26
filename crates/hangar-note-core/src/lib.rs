@@ -62,6 +62,7 @@ pub mod snap;
 pub mod sync_root;
 pub mod tasks;
 pub mod templates;
+pub mod thumbs;
 pub mod to_hangar;
 pub mod ui;
 pub mod update;
@@ -173,6 +174,7 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
             templates::TemplateStore::open(&templates_path, writes),
         )
         .with_history(history::HistoryStore::open(&history_dir(root, data_dir)))
+        .with_thumbnails(thumbs::ThumbStore::new(thumbs::thumbs_dir(root, data_dir)))
         .with_saved_searches(saved_searches::SearchStore::open(&searches_path, writes)),
     )
 }
@@ -385,6 +387,22 @@ mod tests {
             .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "md"))
             .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
             .collect()
+    }
+
+    /// A development notes folder never shares its cache of thumbnails with the real app, whose
+    /// start would clear what it does not know.
+    #[test]
+    fn a_development_root_keeps_its_own_thumbnails() {
+        let dir = TempDir::new("thumbs-dev-root");
+        let root = |kind| NotesRoot {
+            path: dir.path().join("notes"),
+            kind,
+        };
+        let real = thumbs::thumbs_dir(&root(RootKind::Hangar), dir.path());
+        let development = thumbs::thumbs_dir(&root(RootKind::Development), dir.path());
+        assert_eq!(real, dir.path().join(thumbs::THUMBS_DIR));
+        assert_ne!(development, real);
+        assert_eq!(development.parent(), Some(dir.path()));
     }
 
     #[test]

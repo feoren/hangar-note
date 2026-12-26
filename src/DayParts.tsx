@@ -10,6 +10,8 @@ import { dueLabel, formatDue, formatTime, repeatLabel, withTime } from "./dueDat
 import { useT, type Language } from "./i18n";
 import { BackIcon } from "./icons";
 import { taskLabel, type TasksLoad } from "./openTasks";
+import { SymbolMark } from "./symbolIcons";
+import { leavesPage } from "./shortcuts";
 
 export function DayPage({
   title,
@@ -33,7 +35,7 @@ export function DayPage({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!leavesPage(event)) return;
       event.preventDefault();
       onBack();
     };
@@ -130,6 +132,7 @@ export function TaskRow({
           {label === "" ? t("tasks.noText") : label}
         </button>
         <span className="day-item-note">
+          <SymbolMark symbol={group.symbol} size={12} />
           {project === null ? group.title : `${group.title} · ${project}`}
         </span>
       </span>

@@ -56,7 +56,8 @@ opens them again.
   image's lower right corner to change its size, and double-click the corner for the automatic size.
   With the keyboard, the arrow keys on the corner do the same, `Enter` keeps the size, `Escape`
   takes it back. The width stands in the text, as in `![Name|400](...)`.
-  The images lie in the folder `assets` beside your notes, and an export takes them along.
+  The images lie in the folder `assets` beside your notes, and an export takes them along. A note
+  with images cannot be moved to shared notes; remove them first.
 - **Files.** Attach a PDF or any other file to a private note: drop it into the text, type `/` and
   pick _File_, or choose _Attach file_ in the note's menu or the command search. Hangar Note copies
   the file, up to 100 MB, into the folder `files` beside your notes; your original stays as it is.
@@ -252,6 +253,11 @@ opens them again.
   strength or a hex value) with a preview in light and dark; the app keeps text readable on whatever
   you pick. Up to 24, named, changed and removed in the settings; a note keeps a color you remove.
   An older version of Hangar Note shows the nearest of the first eight colors instead.
+- **A symbol per note.** Put one of 24 small signs before a title, from _Symbol …_ in the note's
+  menu or by its name in the command search. It shows in the list, on cards, in tabs, on the sticky
+  note, in Today, the calendar and the quick search. Hangar sees the note unchanged.
+- **Pictures in the list.** A note with an image shows it small at its row or card. Switch this off
+  in the settings, under Appearance. Locked and team notes show none.
 - **Tools on every row.** Color a note, tick its categories, put it on the desktop or delete it
   right from its row in the list, also with a right click, the menu key or `Shift+F10`.
 - **A trash that forgives.** Deleting moves a note to the trash. Bring it back with _Undo_ or from
@@ -497,6 +503,8 @@ Good to know before you lock something:
   system's font.
 - **Lines in the list.** Choose in the settings, under Appearance, whether a note takes one line
   (title and time), two (with the start of its text) or three (with its first two lines).
+- **Spacing.** Choose _Compact_, _Normal_ or _Airy_ for the list and the sidebar, in the settings
+  under Appearance or in the command search.
 - **Light or dark.** Follow the system or switch with one click at the bottom of the sidebar.
 - **Color themes.** Pick one of twelve in the settings, under Appearance, from Paper to Ocean to
   High contrast, and the accent color for buttons, selection and links. The app remembers one light

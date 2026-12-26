@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import type { AppMenuGroup } from "./AppMenu";
 import { colorName, defaultColorName, isCustomColor, paletteColors } from "./colors";
 import type { CommandText } from "./commandSearch";
+import { DENSITIES, DENSITY_NAMES } from "./density";
 import type { Format } from "./editorFormat";
 import type { MessageKey } from "./i18n";
 import {
@@ -38,6 +39,7 @@ import {
   KeyboardIcon,
   LineNumbersIcon,
   LinkIcon,
+  ListDensityIcon,
   LockIcon,
   MoonIcon,
   NoteIcon,
@@ -69,6 +71,8 @@ import {
   UpdateIcon,
 } from "./icons";
 import type { MenuItem } from "./PopupMenu";
+import { SymbolIcon } from "./symbolIcons";
+import { SYMBOLS, symbolName } from "./symbols";
 import { chatShortcutLabel, foldShortcutLabel, shortcutLabel } from "./shortcuts";
 import { dotStyle, PLATFORM, type NotesModel } from "./useNotesArea";
 
@@ -149,6 +153,8 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   update: { icon: <UpdateIcon size={SIZE} />, words: "palette.words.update" },
   licenses: { icon: <InfoIcon size={SIZE} /> },
   theme: { words: "palette.words.theme" },
+  symbol: { words: "palette.words.symbol" },
+  density: { icon: <ListDensityIcon size={SIZE} />, words: "palette.words.density" },
   "place:day": { icon: <TodayIcon size={SIZE} />, words: "palette.words.today" },
   "place:calendar": { icon: <CalendarIcon size={SIZE} />, words: "palette.words.calendar" },
   "place:tasks": { icon: <TasksIcon size={SIZE} />, words: "palette.words.task" },
@@ -264,6 +270,24 @@ export function paletteCommands({
         },
       }),
     ),
+    ...DENSITIES.map((density) =>
+      make({
+        id: `density:${density}`,
+        group: "general",
+        label: t("palette.density", { name: t(DENSITY_NAMES[density]) }),
+        checked: m.density === density,
+        run: () => {
+          m.chooseDensity(density);
+        },
+      }),
+    ),
+    make({
+      id: "listPictures",
+      group: "general",
+      label: t("settings.listPictures"),
+      checked: m.listPictures,
+      run: m.toggleListPictures,
+    }),
     make({
       id: "theme",
       group: "general",
@@ -354,6 +378,24 @@ export function paletteCommands({
           )
         : []),
       ...own.filter(isCategory).flatMap((item) => fromItem(item, "palette.category")),
+      // Only for a typed text: two dozen rows would bury the note's other commands.
+      ...(m.writable
+        ? [...SYMBOLS, ...(note.symbol === undefined ? [] : [null])].map((symbol) =>
+            make({
+              id: `symbol:${symbol ?? "none"}`,
+              group: "note",
+              label: t("palette.symbol", {
+                name: t(symbol === null ? "symbol.none" : symbolName(symbol)),
+              }),
+              icon: symbol === null ? undefined : <SymbolIcon symbol={symbol} />,
+              checked: symbol !== null && note.symbol === symbol,
+              typedOnly: true,
+              run: () => {
+                m.pickOpenSymbol(symbol);
+              },
+            }),
+          )
+        : []),
       ...(m.writable
         ? paletteColors(m.ownColors, [note.color]).map((color) => {
             // A renamed color is still found by its own name and by what it looks like.

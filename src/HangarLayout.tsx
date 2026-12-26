@@ -32,6 +32,7 @@ import { NoteList } from "./NoteList";
 import { followRoom } from "./pageRoom";
 import { SharedGroup } from "./SharedGroup";
 import type { NotesModel } from "./useNotesArea";
+import { SymbolMark } from "./symbolIcons";
 
 /** The list, the column its edge sizes (`aria-controls`). */
 export const LIST_ID = "notes-list";
@@ -127,7 +128,10 @@ export function HangarLayout({
                     m.setRenaming(true);
                   }}
                 >
-                  <span>{m.shownTitle}</span>
+                  <span>
+                    <SymbolMark symbol={note.symbol} size={16} />
+                    {m.shownTitle}
+                  </span>
                 </button>
               </h2>
             )}

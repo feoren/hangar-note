@@ -199,6 +199,33 @@ const CHAT_SCENE = SCENE === "chat";
 /** The user guide's scene of the images: a route map in the note of the trip, which is off the desktop. */
 const ROUTE_SCENE = SCENE === "images";
 
+/**
+ * The check scenes of the list (ADR 0079 to 0081): symbols and small pictures on the rows; the
+ * name's end chooses the spacing.
+ */
+const MARK_SCENE = SCENE.startsWith("marks");
+const MARK_SYMBOLS = ["flag", "cart", "star", null, "bulb", "plane", "code"] as const;
+/** A light and a dark photo, a transparent drawing, and by the fourth note a file that is broken. */
+const MARK_PICTURES: Readonly<Record<number, string>> = {
+  0: `assets/${"1".repeat(64)}.png`,
+  1: `assets/${"2".repeat(64)}.png`,
+  2: `assets/${"3".repeat(64)}.png`,
+  3: `assets/${"4".repeat(64)}.png`,
+  5: `assets/${"1".repeat(64)}.png`,
+};
+
+function marksOf(order: number): Partial<NoteRow> {
+  if (!MARK_SCENE) return {};
+  const symbol = MARK_SYMBOLS[order % MARK_SYMBOLS.length];
+  const picture = MARK_PICTURES[order];
+  return {
+    ...(symbol === null || symbol === undefined ? {} : { symbol }),
+    ...(picture === undefined ? {} : { picture }),
+    // One note of a title and a picture alone.
+    ...(order === 5 ? { preview: "" } : {}),
+  };
+}
+
 /** Scenes for images in notes (ADR 0038): what `read_note_image` draws, and one that is gone. */
 const IMAGE_SCENE = SCENE.startsWith("images-");
 const IMAGE_PATH = `assets/${"a".repeat(64)}.png`;
@@ -234,6 +261,54 @@ function mockImage(args: Record<string, unknown>): unknown {
     ["#e6cf9f", 0, 420, 960, 120],
   ];
   for (const [color, x, y, width, height] of parts) {
+    draw.fillStyle = color;
+    draw.fillRect(x, y, width, height);
+  }
+  return { mime: "image/png", data: canvas.toDataURL("image/png").split(",")[1] ?? "" };
+}
+
+/** The motifs of the list's pictures, drawn on a square: color, x, y, width, height. */
+const MOTIFS: Readonly<Record<string, readonly [string, number, number, number, number][]>> = {
+  // A beach under a bright sky.
+  "1": [
+    ["#a9d3f0", 0, 0, 96, 56],
+    ["#ffd76a", 62, 12, 18, 18],
+    ["#3f8fb5", 0, 50, 96, 22],
+    ["#e8cf9a", 0, 72, 96, 24],
+    ["#c2553d", 20, 66, 16, 12],
+  ],
+  // A city at night.
+  "2": [
+    ["#141a33", 0, 0, 96, 96],
+    ["#f2eecb", 66, 12, 14, 14],
+    ["#262f55", 8, 42, 24, 54],
+    ["#303a66", 36, 28, 26, 68],
+    ["#262f55", 66, 52, 24, 44],
+    ["#f5c14f", 44, 38, 5, 6],
+    ["#f5c14f", 53, 56, 5, 6],
+    ["#f5c14f", 16, 54, 5, 6],
+  ],
+  // A dark line drawing with nothing behind it.
+  "3": [
+    ["#23262b", 14, 14, 68, 6],
+    ["#23262b", 14, 14, 6, 68],
+    ["#23262b", 76, 14, 6, 68],
+    ["#23262b", 14, 76, 68, 6],
+    ["#23262b", 30, 34, 36, 6],
+    ["#23262b", 30, 48, 36, 6],
+    ["#b4412f", 30, 62, 22, 6],
+  ],
+};
+
+/** A note's thumbnail, as the backend cuts one; `null` for the broken file. */
+function mockThumbnail(args: Record<string, unknown>): unknown {
+  const motif = MOTIFS[String(args.path).charAt("assets/".length)];
+  if (motif === undefined) return null;
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [96, 96];
+  const draw = canvas.getContext("2d");
+  if (!draw) throw new Error("no canvas");
+  for (const [color, x, y, width, height] of motif) {
     draw.fillStyle = color;
     draw.fillRect(x, y, width, height);
   }
@@ -912,6 +987,7 @@ function row(path: string | null, note: MockNote, order: number): NoteRow {
     inbox: SCENE === "inbox" && note.title === "Weekly sync",
     card: CARDS.get(note.id) ?? null,
     preview: note.text,
+    ...marksOf(order),
   };
 }
 
@@ -925,6 +1001,8 @@ function opened(path: string | null, note: MockNote): OpenedNote {
     color: note.color,
     onDesktop: onDesktop(note),
     onTop: false,
+    // The note's head of the check scenes shows the sign its row has.
+    ...(MARK_SCENE && note.title === "API ideas" ? { symbol: "cart" } : {}),
     // The check scene of ADR 0018 shows the sticky note see-through.
     seeThrough: SCENE === "see-through" || CALM_STATE === "faded",
     projectOnly: PROJECT_STICKY && note.id === PROJECT_STICKY_ID,
@@ -1053,6 +1131,8 @@ function appearanceSettings(): Required<AppearancePrefs> {
 }
 
 const settings: SettingsView = {
+  ...(SCENE.endsWith("-compact") ? { density: "compact" as const } : {}),
+  ...(SCENE.endsWith("-airy") ? { density: "airy" as const } : {}),
   language: LANGUAGE,
   theme: "system",
   // The README's scene of the themes wears two of them.
@@ -1767,6 +1847,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
     return opened(null, note);
   },
   read_note_image: mockImage,
+  read_note_thumbnail: mockThumbnail,
   read_sticky_image: mockImage,
   read_note_file: mockFile,
   read_sticky_file: mockFile,

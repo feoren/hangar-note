@@ -353,6 +353,16 @@ describe("a further question", () => {
     expect(scrolled()).toContain("ask-pending");
   });
 
+  it("brings Start Hangar fully into sight", async () => {
+    await open(false);
+    await ask();
+    harness.backend.prepare.mockResolvedValue({ status: "unavailable", reason: "unreachable" });
+    watch();
+    await ask("And where?");
+    expect(button(t("chat.startHangar"))).toBeDefined();
+    expect(scrolled().at(-1)).toBe("ask-card ask-hangar");
+  });
+
   it("comes into sight with a message without a card", async () => {
     await open(false);
     await ask();

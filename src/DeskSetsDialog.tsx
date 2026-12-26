@@ -17,6 +17,7 @@ import { createDeleteGuard } from "./deleteGuard";
 import { errorMessage } from "./errors";
 import { useT, type MessageKey } from "./i18n";
 import { CloseIcon, TrashIcon } from "./icons";
+import { endsComposition } from "./shortcuts";
 
 /** The longest name a set may have (`MAX_SET_NAME_CHARS` in sets.rs). */
 const MAX_SET_NAME_LENGTH = 40;
@@ -168,6 +169,10 @@ export function DeskSetsDialog({ onClose }: { onClose: () => void }) {
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
+      // The browser would close the dialog on the Escape that ends a composition in a name.
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && endsComposition(event.nativeEvent)) event.preventDefault();
+      }}
     >
       <div className="keys-box">
         <header className="keys-head">
@@ -194,6 +199,7 @@ export function DeskSetsDialog({ onClose }: { onClose: () => void }) {
                     defaultValue={set.name}
                     maxLength={MAX_SET_NAME_LENGTH}
                     onKeyDown={(event) => {
+                      if (endsComposition(event.nativeEvent)) return;
                       if (event.key === "Enter") {
                         event.preventDefault();
                         rename(set, event.currentTarget);

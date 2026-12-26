@@ -55,8 +55,10 @@ import { LevelBar } from "./LevelBar";
 import {
   matchCategoryShortcut,
   matchColorRowShortcut,
+  leavesPage,
   sidebarShortcutLabel,
   sidebarTarget,
+  endsComposition,
 } from "./shortcuts";
 import { colorDots, type ColorDot } from "./sidebarColors";
 import { SavedSearchList } from "./SavedSearchList";
@@ -172,7 +174,8 @@ export function Sidebar({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (overlay && event.key === "Escape" && !event.defaultPrevented) {
+    // The Escape that ends a composition in a name field comes up here as well.
+    if (overlay && leavesPage(event.nativeEvent)) {
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -590,6 +593,7 @@ function ColorRename({
           event.currentTarget.select();
         }}
         onKeyDown={(event) => {
+          if (endsComposition(event.nativeEvent)) return;
           if (event.key === "Enter") {
             event.preventDefault();
             finish(event.currentTarget.value, true);
@@ -844,6 +848,7 @@ function CategoryField({
             setProblem(null);
           }}
           onKeyDown={(event) => {
+            if (endsComposition(event.nativeEvent)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               const value = event.currentTarget.value;

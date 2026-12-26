@@ -136,6 +136,8 @@ const api = vi.hoisted(() => ({
   getThirdPartyNotices: vi.fn<() => Promise<string>>(),
   setNotePinned: vi.fn(),
   setNoteInbox: vi.fn(() => Promise.resolve(true)),
+  setNoteSymbol: vi.fn<(...args: unknown[]) => Promise<string | null>>(),
+  readNoteThumbnail: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   setNoteCards:
     vi.fn<
       (
@@ -345,6 +347,8 @@ vi.mock("./api", async (importOriginal) => ({
   getThirdPartyNotices: api.getThirdPartyNotices,
   setNotePinned: api.setNotePinned,
   setNoteInbox: api.setNoteInbox,
+  setNoteSymbol: api.setNoteSymbol,
+  readNoteThumbnail: api.readNoteThumbnail,
   setNoteCards: api.setNoteCards,
   listArchive: api.listArchive,
   setNoteArchived: api.setNoteArchived,
@@ -5058,6 +5062,24 @@ describe("notes area: a narrow window", () => {
       expect(container.querySelector(".nav")).not.toBeNull();
       // A narrow window never stores the folded state: it is the window's, not the person's.
       expect(api.setSidebarOpen).not.toHaveBeenCalled();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it("keeps the sidebar open for the Escape that ends a composition in a name", async () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+    try {
+      withProjects();
+      await render();
+      await click(edgeToggle());
+      const color = container.querySelector(".nav-dialog .nav-color");
+      if (!color) throw new Error("color missing");
+      await press(color, "F2");
+      const name = container.querySelector(".nav-dialog input");
+      if (!name) throw new Error("name field missing");
+      await press(name, "Escape", { isComposing: true });
+      expect(container.querySelector(".nav-dialog input")).not.toBeNull();
     } finally {
       width.mockRestore();
     }
@@ -11020,6 +11042,49 @@ describe("notes area: the command search (ADR 0059)", () => {
     expect(palette()).toBeNull();
   });
 
+  it("leaves the keys of a composition to the input method", async () => {
+    await openEinkaufen();
+    await ctrlK();
+    // WebKit tells the end of the composition before the key that ended it.
+    for (const init of [{ isComposing: true }, ENDED_BEFORE]) {
+      await press(field(), "Escape", init);
+      await press(field(), "Enter", init);
+      await frames();
+      expect(palette()).not.toBeNull();
+    }
+    await press(field(), "Escape");
+    expect(palette()).toBeNull();
+  });
+
+  it("offers each spacing of list and sidebar and saves the chosen one", async () => {
+    api.setSettings.mockImplementation((settings) => Promise.resolve(settings));
+    await render("hangar");
+    for (const [density, key] of [
+      ["compact", "settings.densityCompact"],
+      ["airy", "settings.densityAiry"],
+      ["normal", "settings.densityNormal"],
+    ] as const) {
+      const name = t("palette.density", { name: t(key) });
+      await ctrlK();
+      await search(name);
+      expect(chosen()).toBe(name);
+      await enter();
+      expect(api.setSettings).toHaveBeenLastCalledWith(expect.objectContaining({ density }));
+    }
+  });
+
+  it("finds a symbol for the open note by its name", async () => {
+    api.setNoteSymbol.mockResolvedValue("star");
+    await openEinkaufen();
+    await ctrlK();
+    expect(names()).not.toContain(t("palette.symbol", { name: t("symbol.star") }));
+    await search(t("symbol.star"));
+    expect(chosen()).toBe(t("palette.symbol", { name: t("symbol.star") }));
+    await enter();
+    expect(api.setNoteSymbol).toHaveBeenCalledWith(GENERAL, A, "star");
+    expect(container.querySelector(".note-title .note-symbol")).not.toBeNull();
+  });
+
   it("opens from the menu View, with its key", async () => {
     await render("hangar");
     await openAppMenu(t("menu.view"));
@@ -11652,6 +11717,93 @@ describe("notes area: groups, order and saved searches (ADR 0061)", () => {
   });
 });
 
+describe.each(ALL_LOOKS)("notes area, note symbols in the look %s (ADR 0079)", (look) => {
+  const marks = () =>
+    Array.from(rowButton("Einkaufen").querySelectorAll(".note-symbol"), (mark) =>
+      mark.getAttribute("aria-label"),
+    );
+  const choice = (name: string) => {
+    const found = container.ownerDocument.querySelector<HTMLButtonElement>(
+      `.popup-menu [data-symbol="${name}"]`,
+    );
+    if (!found) throw new Error(`no symbol ${name}`);
+    return found;
+  };
+
+  it("chooses a symbol from the row's menu, by keyboard too, and takes it away", async () => {
+    api.setNoteSymbol.mockImplementation((_folder, _id, symbol) =>
+      Promise.resolve(typeof symbol === "string" ? symbol : null),
+    );
+    await render(look);
+    expect(marks()).toEqual([]);
+    await openRowMenu("Einkaufen");
+    await click(menuItem(t("symbol.menu")));
+    choice("briefcase").focus();
+    await press(choice("briefcase"), "ArrowDown");
+    expect(document.activeElement).toBe(choice("home"));
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { symbol: "star" })]);
+    await click(choice("star"));
+    expect(api.setNoteSymbol).toHaveBeenCalledWith(GENERAL, A, "star");
+    expect(marks()).toEqual([t("symbol.star")]);
+    expect(container.querySelector(".popup-menu")).toBeNull();
+
+    await openRowMenu("Einkaufen");
+    await click(menuItem(t("symbol.menu")));
+    expect(choice("star").getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(choice("star"));
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+    const none = container.ownerDocument.querySelector<HTMLElement>(".popup-menu .symbol-none");
+    if (!none) throw new Error("no entry for no symbol");
+    await click(none);
+    expect(api.setNoteSymbol).toHaveBeenLastCalledWith(GENERAL, A, null);
+    expect(marks()).toEqual([]);
+  });
+
+  it("shows no symbol it does not know", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint", { symbol: "rocket" })]);
+    await render(look);
+    expect(marks()).toEqual([]);
+  });
+});
+
+describe.each(ALL_LOOKS)("notes area, pictures in the look %s (ADR 0080)", (look) => {
+  const picture = `assets/${"ab".repeat(32)}.png`;
+  const images = () =>
+    Array.from(rowButton("Einkaufen").closest("li")?.querySelectorAll("img") ?? []);
+
+  // happy-dom's observer never reports: without one every row counts as in sight.
+  beforeEach(() => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the small picture of a note that has one", async () => {
+    api.readNoteThumbnail.mockResolvedValue({ mime: "image/png", data: "AAAA" });
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { picture, updatedAt: 10 + ALL_LOOKS.indexOf(look) }),
+      row(B, "Projekt", "sky"),
+    ]);
+    await render(look);
+    expect(api.readNoteThumbnail).toHaveBeenCalledTimes(1);
+    expect(api.readNoteThumbnail).toHaveBeenCalledWith(GENERAL, A, picture);
+    expect(images().map((image) => image.getAttribute("src"))).toEqual([
+      "data:image/png;base64,AAAA",
+    ]);
+    expect(images()[0]?.closest("[aria-hidden]")).not.toBeNull();
+  });
+
+  it("leaves the place empty for an image that cannot be read", async () => {
+    api.readNoteThumbnail.mockResolvedValue(null);
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint", { picture, updatedAt: 20 + ALL_LOOKS.indexOf(look) }),
+    ]);
+    await render(look);
+    expect(images()).toEqual([]);
+  });
+});
+
 describe("notes area: ask your notes", () => {
   function askField(): HTMLTextAreaElement {
     const field = container.querySelector<HTMLTextAreaElement>(".ask-page .chat-input");
@@ -11782,6 +11934,19 @@ describe("notes area: ask your notes", () => {
     await settle();
     expect(container.textContent).toContain(t("ask.emptied"));
     connect.mockRestore();
+  });
+
+  it("empties the shown page at once when a note of it is locked elsewhere", async () => {
+    await answered();
+    api.readNote.mockRejectedValue("not-found");
+    api.listTrash.mockResolvedValue([]);
+    await act(async () => {
+      api.handlers.get("notes-changed")?.();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.querySelector(".ask-turn")).toBeNull();
+    expect(container.textContent).toContain(t("ask.emptied"));
   });
 
   it("offers no note while nothing can be written", async () => {

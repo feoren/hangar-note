@@ -8,6 +8,7 @@
 //!   "pinned": { "general": ["<note id>"] },
 //!   "archived": { "general": ["<note id>"] },
 //!   "today": { "day": "2026-11-29", "note": "<note id>" },
+//!   "symbols": { "general": { "<note id>": "star" } },
 //!   "branches": { "<repository key>": { "feature/x": { "scope": "<scope key>", "note": "<note id>" } } } }
 //! ```
 //!
@@ -33,6 +34,37 @@ use crate::notes::{check_id, is_folder_key, GENERAL_KEY, INVALID_CODE, INVALID_I
 
 pub const MARKS_FILE: &str = "marks.json";
 pub const MARKS_VERSION: u32 = 1;
+/// The signs a note can carry before its title (ADR 0079), as the window draws them
+/// (`src/symbols.json`). A name of a newer build stays in the file and is not shown.
+pub const SYMBOLS: [&str; 24] = [
+    "briefcase",
+    "chart",
+    "code",
+    "tool",
+    "people",
+    "calendar",
+    "home",
+    "cart",
+    "cup",
+    "heart",
+    "car",
+    "plane",
+    "star",
+    "flag",
+    "bulb",
+    "question",
+    "alert",
+    "clock",
+    "book",
+    "money",
+    "gift",
+    "music",
+    "key",
+    "leaf",
+];
+/// The longest name kept from the file.
+const MAX_SYMBOL_BYTES: usize = 32;
+
 /// Room for fifty thousand pinned or archived notes (about 40 bytes each), far beyond any use.
 const MAX_MARKS_BYTES: usize = 2 * 1024 * 1024;
 /// At most this many notes of branches, over all repositories: with the longest branch names
@@ -49,6 +81,9 @@ pub enum MarkError {
     /// A day that is not `YYYY-MM-DD` of the calendar.
     #[error("Invalid day")]
     InvalidDay,
+    /// Not one of [`SYMBOLS`].
+    #[error("Invalid symbol")]
+    InvalidSymbol,
     /// A branch name git would refuse, or a repository key of another form.
     #[error("Invalid branch")]
     InvalidBranch,
@@ -64,7 +99,7 @@ impl MarkError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::InvalidId => INVALID_ID_CODE,
-            Self::InvalidDay | Self::InvalidBranch => INVALID_CODE,
+            Self::InvalidDay | Self::InvalidBranch | Self::InvalidSymbol => INVALID_CODE,
             Self::TooManyBranches => StorageCode::TooLarge.as_str(),
             Self::Io(error) => error.code().as_str(),
         }
@@ -132,6 +167,9 @@ pub struct InboxRecord {
 /// Repository key, then branch name, then its note.
 type BranchRecords = BTreeMap<String, BTreeMap<String, BranchRecord>>;
 
+/// Scope key, then note ID, then the name of its symbol.
+type Symbols = BTreeMap<String, BTreeMap<String, String>>;
+
 /// All marks, as the file holds them. Pure.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Marks {
@@ -142,6 +180,8 @@ pub struct Marks {
     today: Option<TodayRecord>,
     branches: BranchRecords,
     inbox: Option<InboxRecord>,
+    /// Scope key, then note ID, then the name of its symbol (ADR 0079).
+    symbols: Symbols,
     /// Fields of a newer build at the top of the file.
     extra: Map<String, Value>,
 }
@@ -159,6 +199,8 @@ struct OnDisk<'a> {
     branches: &'a BranchRecords,
     #[serde(skip_serializing_if = "Option::is_none")]
     inbox: &'a Option<InboxRecord>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    symbols: &'a Symbols,
     #[serde(flatten)]
     extra: &'a Map<String, Value>,
 }
@@ -224,6 +266,38 @@ fn parse_note_sets(sets: Map<String, Value>) -> BTreeMap<String, BTreeSet<String
         }
     }
     kept
+}
+
+/// The symbols of a `symbols` object, each entry checked (the file is untrusted). A name this
+/// build does not know is kept, as long as it is short.
+fn parse_symbols(scopes: Map<String, Value>) -> Symbols {
+    let mut kept = Symbols::new();
+    for (scope, notes) in scopes {
+        let Value::Object(notes) = notes else {
+            continue;
+        };
+        if !is_folder_key(&scope) {
+            continue;
+        }
+        for (note, symbol) in notes {
+            if let Value::String(symbol) = symbol {
+                if canonical_id(&note) && !symbol.is_empty() && symbol.len() <= MAX_SYMBOL_BYTES {
+                    kept.entry(scope.clone()).or_default().insert(note, symbol);
+                }
+            }
+        }
+    }
+    kept
+}
+
+/// Keeps the symbols of `scope` for which `keep` says so, dropping a scope left empty.
+fn retain_symbols(symbols: &mut Symbols, scope: &str, keep: impl Fn(&str) -> bool) {
+    if let Some(notes) = symbols.get_mut(scope) {
+        notes.retain(|note, _| keep(note));
+        if notes.is_empty() {
+            symbols.remove(scope);
+        }
+    }
 }
 
 /// Adds or removes `note` in the set of `scope`, dropping a set left empty.
@@ -307,7 +381,13 @@ impl Document for Marks {
             Some(Value::Object(branches)) => branches,
             Some(_) => return None,
         };
+        let symbols = match top.remove("symbols") {
+            None => Map::new(),
+            Some(Value::Object(symbols)) => symbols,
+            Some(_) => return None,
+        };
         let mut marks = Self {
+            symbols: parse_symbols(symbols),
             pinned: parse_note_sets(pinned),
             archived: parse_note_sets(archived),
             branches: parse_branches(branches),
@@ -341,6 +421,7 @@ impl Document for Marks {
             today: &self.today,
             branches: &self.branches,
             inbox: &self.inbox,
+            symbols: &self.symbols,
             extra: &self.extra,
         })
     }
@@ -414,6 +495,35 @@ impl Marks {
             self.inbox = None;
         }
         Ok(inbox)
+    }
+
+    /// The symbol of a note, if it has one this build knows.
+    pub fn symbol(&self, scope: &str, note: &str) -> Option<&'static str> {
+        let name = self.symbols.get(scope)?.get(note)?;
+        SYMBOLS.into_iter().find(|known| known == name)
+    }
+
+    /// Gives a note the symbol `symbol`, or none.
+    pub fn set_symbol(
+        &mut self,
+        scope: &str,
+        note: &str,
+        symbol: Option<&str>,
+    ) -> Result<(), MarkError> {
+        if !is_folder_key(scope) || !canonical_id(note) {
+            return Err(MarkError::InvalidId);
+        }
+        match symbol {
+            Some(name) if !SYMBOLS.contains(&name) => return Err(MarkError::InvalidSymbol),
+            Some(name) => {
+                self.symbols
+                    .entry(scope.to_owned())
+                    .or_default()
+                    .insert(note.to_owned(), name.to_owned());
+            }
+            None => retain_symbols(&mut self.symbols, scope, |other| other != note),
+        }
+        Ok(())
     }
 
     /// The note of `day`, if one was recorded for it.
@@ -494,6 +604,11 @@ impl Marks {
         }
         carry_member(&mut self.pinned, scope, from, to);
         carry_member(&mut self.archived, scope, from, to);
+        if let Some(notes) = self.symbols.get_mut(scope) {
+            if let Some(symbol) = notes.remove(from) {
+                notes.insert(to.to_owned(), symbol);
+            }
+        }
         if self.is_inbox(scope, from) {
             self.inbox = Some(InboxRecord {
                 scope: scope.to_owned(),
@@ -514,6 +629,7 @@ impl Marks {
 
     /// Drops every mark of one note: it is locked.
     pub(crate) fn forget_note(&mut self, scope: &str, note: &str) {
+        retain_symbols(&mut self.symbols, scope, |other| other != note);
         for sets in [&mut self.pinned, &mut self.archived] {
             if let Some(notes) = sets.get_mut(scope) {
                 notes.remove(note);
@@ -553,13 +669,18 @@ impl Marks {
             .inbox
             .as_ref()
             .is_some_and(|record| record.scope == scope && !listed.contains(record.note.as_str()));
-        pinned || today || branches || inbox
+        let symbols = self
+            .symbols
+            .get(scope)
+            .is_some_and(|notes| notes.keys().any(|note| !listed.contains(note.as_str())));
+        pinned || today || branches || inbox || symbols
     }
 
     /// Drops the marks of the scope's notes that are not in `keep` (its notes and its trash).
     pub fn prune(&mut self, scope: &str, keep: &BTreeSet<String>) {
         prune_members(&mut self.pinned, scope, keep);
         prune_members(&mut self.archived, scope, keep);
+        retain_symbols(&mut self.symbols, scope, |note| keep.contains(note));
         if scope == GENERAL_KEY
             && self
                 .today
@@ -612,6 +733,47 @@ mod tests {
         marks.forget_note("general", N1);
         assert_eq!(marks.inbox(), None);
         assert!(marks.set_inbox("x", N1, true).is_err());
+    }
+
+    #[test]
+    fn a_symbol_follows_its_note_and_goes_with_it() {
+        let mut marks = Marks::default();
+        marks.set_symbol(SCOPE, N1, Some("star")).unwrap();
+        assert_eq!(marks.symbol(SCOPE, N1), Some("star"));
+        assert!(marks.set_symbol(SCOPE, N1, Some("nonsense")).is_err());
+        assert!(marks.set_symbol("x", N1, Some("star")).is_err());
+        assert_eq!(Marks::parse(&marks.to_bytes().unwrap()).unwrap(), marks);
+        assert!(marks.has_others(SCOPE, &HashSet::new()));
+        marks.carry_over(SCOPE, N1, N2);
+        assert_eq!(marks.symbol(SCOPE, N1), None);
+        assert_eq!(marks.symbol(SCOPE, N2), Some("star"));
+        marks.set_symbol(SCOPE, N2, None).unwrap();
+        assert_eq!(marks, Marks::default());
+        marks.set_symbol(SCOPE, N1, Some("leaf")).unwrap();
+        marks.forget_note(SCOPE, N1);
+        assert_eq!(marks, Marks::default());
+        marks.set_symbol(SCOPE, N1, Some("leaf")).unwrap();
+        marks.prune(SCOPE, &BTreeSet::new());
+        assert_eq!(marks, Marks::default());
+    }
+
+    #[test]
+    fn a_symbol_of_a_newer_build_stays_and_is_not_shown() {
+        let file = format!(
+            r#"{{"version":1,"symbols":{{"general":{{"{N1}":"rocket","{N2}":7,"x":"star"}}}}}}"#
+        );
+        let mut marks = Marks::parse(file.as_bytes()).unwrap();
+        assert_eq!(marks.symbol("general", N1), None);
+        marks.set_symbol("general", N2, Some("star")).unwrap();
+        let written = String::from_utf8(marks.to_bytes().unwrap()).unwrap();
+        assert!(written.contains("rocket") && !written.contains("\"x\""));
+    }
+
+    #[test]
+    fn the_window_draws_exactly_these_symbols() {
+        let drawn: Vec<String> =
+            serde_json::from_str(include_str!("../../../src/symbols.json")).unwrap();
+        assert_eq!(drawn, SYMBOLS);
     }
 
     #[test]

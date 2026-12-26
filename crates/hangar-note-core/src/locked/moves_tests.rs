@@ -24,6 +24,7 @@ use crate::reminders::{self, StateStore, STATE_FILE};
 use crate::service::{Editor, NoteKey, NotesService};
 use crate::sets::{SetNote, SetStore, SETS_FILE};
 use crate::test_support::{own_stores, TempDir};
+use crate::thumbs::{ThumbStore, THUMBS_DIR};
 
 const TITLE: &str = "Marker-Title-7f3a";
 const FILE: &str = "Marker-Title-7f3a.md";
@@ -71,7 +72,8 @@ impl App {
             marks,
             templates,
         )
-        .with_history(HistoryStore::open(&data.join(HISTORY_DIR)));
+        .with_history(HistoryStore::open(&data.join(HISTORY_DIR)))
+        .with_thumbnails(ThumbStore::new(data.join(THUMBS_DIR)));
         let locked = LockedStore::new(&notes, &data, writable)
             .with_history(service.history_handle())
             .with_lock_wait(Duration::from_millis(50));
@@ -641,6 +643,45 @@ fn a_file_another_program_holds_is_tried_again() {
     drop(held);
     let resumed = app.moves().resume(None).unwrap();
     assert!(is_done(&resumed.moves[0]));
+    w.assert_locked(&app);
+}
+
+/// A thumbnail left of an image that was taken out of the note before it was locked.
+fn left_thumbnail(w: &World, app: &App) -> PathBuf {
+    let dir = app.data.join(THUMBS_DIR);
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("general~{}~{}.png", w.id, "ab".repeat(32)));
+    fs::write(&file, "x").unwrap();
+    file
+}
+
+#[test]
+fn locking_removes_a_thumbnail_that_was_left() {
+    let (w, app) = World::new("moves-thumbnail");
+    let file = left_thumbnail(&w, &app);
+    assert!(is_done(&app.lock(&w).unwrap()));
+    assert!(!file.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_held_thumbnail_is_tried_again() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let (w, app) = World::new("moves-thumbnail-held");
+    let file = left_thumbnail(&w, &app);
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&file)
+        .unwrap();
+    assert_eq!(app.lock(&w).unwrap().outcome, Outcome::NotFinished);
+    assert_eq!(
+        app.moves().resume(None).unwrap().moves[0].outcome,
+        Outcome::NotFinished
+    );
+    drop(held);
+    assert!(is_done(&app.moves().resume(None).unwrap().moves[0]));
+    assert!(!file.exists());
     w.assert_locked(&app);
 }
 

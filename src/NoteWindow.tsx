@@ -148,6 +148,7 @@ import { fileScope, type FileRefusal } from "./noteFiles";
 import { createImageCache } from "./noteImages";
 import { useImageNotice } from "./useImageNotice";
 import { ProgramMenu } from "./ProgramMenu";
+import { SymbolMark } from "./symbolIcons";
 
 interface Props {
   /** The window's label (`note-<scope>-<id>`); requests to this window carry it. */
@@ -1085,8 +1086,8 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
     tabsRef.current = view.tabs;
     setTabs(view.tabs);
     const open = noteRef.current;
-    if (open && open.onTop !== view.onTop) {
-      noteRef.current = { ...open, onTop: view.onTop };
+    if (open && (open.onTop !== view.onTop || open.symbol !== view.symbol)) {
+      noteRef.current = { ...open, onTop: view.onTop, symbol: view.symbol };
       setNote(noteRef.current);
     }
     // A desk set may have rolled an ordinary sticky note up or out (ADR 0048).
@@ -1269,7 +1270,14 @@ export function NoteWindow({ label, theme, colorNames, ownColors = [], look, lan
               role={rollNotice !== null && rolledUp ? "status" : undefined}
               data-tauri-drag-region
             >
-              {rollNotice !== null && rolledUp ? t(noticeKey(rollNotice)) : (note?.title ?? "")}
+              {rollNotice !== null && rolledUp ? (
+                t(noticeKey(rollNotice))
+              ) : (
+                <>
+                  <SymbolMark symbol={note?.symbol} />
+                  {note?.title ?? ""}
+                </>
+              )}
             </span>
             {progress.total > 0 && (
               <span className="note-head-progress" title={progressText} data-tauri-drag-region>

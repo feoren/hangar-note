@@ -519,6 +519,32 @@ fn a_picture_tag_at_the_start_of_a_note_goes() {
 }
 
 #[test]
+fn an_unclosed_picture_tag_takes_nothing_past_the_next_blank_line() {
+    for text in [
+        "a <img src=\"q.png\"\n\nMarker > b",
+        "a <img alt=\"x\n \t\nMarker\"> b",
+        "a <img\n\n> Zitat",
+    ] {
+        assert_eq!(sendable(text), text, "{text}");
+    }
+    // A tag over several lines of one paragraph still goes.
+    assert_eq!(
+        sendable("a <img src=q.png\nalt=Marker> b\n\n> c"),
+        "a \n b\n\n> c"
+    );
+    // The blank line is looked for anew for a later tag.
+    assert_eq!(sendable("<img a\n\n<img b> c"), "<img a\n\n c");
+}
+
+#[test]
+fn many_unclosed_tags_between_blank_lines_take_linear_time() {
+    let text = format!("{}>", "<img \n\n".repeat(100_000));
+    let started = std::time::Instant::now();
+    sendable(&text);
+    assert!(started.elapsed().as_secs() < 5);
+}
+
+#[test]
 fn nested_openings_take_linear_time() {
     let nested = format!("[q]: a\n{}{}", "![".repeat(100_000), "]".repeat(100_000));
     let started = std::time::Instant::now();

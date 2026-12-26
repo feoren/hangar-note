@@ -175,6 +175,20 @@ struct Pictures {
     used: HashSet<String>,
 }
 
+/// Where the paragraph around `start` ends: at the next line with nothing but white space.
+fn paragraph_end(text: &str, start: usize) -> usize {
+    let mut at = start;
+    while let Some(line_end) = text[at..].find('\n').map(|i| at + i) {
+        let rest = &text[line_end + 1..];
+        let next = rest.split('\n').next().unwrap_or_default();
+        if next.trim().is_empty() {
+            return line_end;
+        }
+        at = line_end + 1;
+    }
+    text.len()
+}
+
 /// The `>` that ends the tag at `start`, one in a quoted attribute not counted.
 fn quoted_tag_end(bytes: &[u8], start: usize) -> Option<usize> {
     let mut quote = None;
@@ -206,6 +220,8 @@ fn pictures(
     // The next `>`, looked for once and not again from every unclosed tag: `None` before the
     // first look, `Some(None)` when there is none left.
     let mut tag_close: Option<Option<usize>> = None;
+    // A tag does not reach over a blank line. Looked for once per paragraph with a tag.
+    let mut paragraph = 0;
     while let Some(next) = text[at..].find(['!', '<']) {
         let start = at + next;
         at = start + 1;
@@ -229,8 +245,15 @@ fn pictures(
                     close
                 }
             };
-            if let Some(close) = plain {
-                let end = quoted_tag_end(bytes, start).map_or(close, |quoted| quoted.max(close));
+            let Some(close) = plain else {
+                continue;
+            };
+            if paragraph <= start {
+                paragraph = paragraph_end(text, start);
+            }
+            if close < paragraph {
+                let end = quoted_tag_end(&bytes[..paragraph], start)
+                    .map_or(close, |quoted| quoted.max(close));
                 found.push((start, end + 1));
                 at = end + 1;
             }

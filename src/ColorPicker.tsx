@@ -15,6 +15,7 @@ import {
   type Theme,
 } from "./colors";
 import { useT, type MessageKey } from "./i18n";
+import { endsComposition } from "./shortcuts";
 
 const THEMES: readonly { theme: Theme; label: MessageKey }[] = [
   { theme: "light", label: "colorPicker.light" },
@@ -113,7 +114,7 @@ export function ColorPicker({ initial, taken = [], onSave, onClose, returnFocus 
         event.stopPropagation();
         if (event.key === "Escape") {
           event.preventDefault();
-          onClose();
+          if (!endsComposition(event.nativeEvent)) onClose();
         }
       }}
     >
