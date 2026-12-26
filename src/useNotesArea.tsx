@@ -1003,6 +1003,8 @@ export function useNotesArea(app: AppSettings) {
 
   /** The text a draft began with (a template's, or nothing), to tell what was typed into it. */
   const draftStart = useRef("");
+  /** What a new draft holds that is worth nothing: a template's text, or text given up on leaving. */
+  const untouched = useRef("");
   /** The draft that may not become a note: its note of the day sits on the desktop. */
   const heldDraft = useRef<Current | null>(null);
 
@@ -1247,6 +1249,22 @@ export function useNotesArea(app: AppSettings) {
     return made;
   }, [fail, flush, reloadFolders, t]);
 
+  /** The open draft has text of its own and is no note yet: none of it is on disk. */
+  const draftWaits = useCallback((): boolean => {
+    const open = noteRef.current;
+    const text = textRef.current;
+    return open !== null && open.id === null && text.trim() !== "" && text !== untouched.current;
+  }, []);
+
+  /**
+   * Before leaving or quitting: a draft whose note could not be made is tried once more. A
+   * captured text nobody typed into is only held, never created here.
+   */
+  const createWaiting = useCallback(async () => {
+    await (creating.current ?? Promise.resolve(true));
+    if (draftWaits() && textRef.current !== draftStart.current) await ensureCreated();
+  }, [draftWaits, ensureCreated]);
+
   /**
    * Leaving the open note: save, give a new note its title from the first line, and drop a new
    * note that ended up empty. `false` when the text could not be saved.
@@ -1260,8 +1278,9 @@ export function useNotesArea(app: AppSettings) {
     // The same for words still being spoken or recognized.
     const spoken = empty ? dictation.finishing() : null;
     if (spoken) await spoken;
-    await (creating.current ?? Promise.resolve(true));
+    await createWaiting();
     const saved = await flush();
+    if (draftWaits()) return false;
     const open = noteRef.current;
     if (!saved || !open || open.id === null || open.onDesktop || !writableRef.current) {
       return saved;
@@ -1291,7 +1310,7 @@ export function useNotesArea(app: AppSettings) {
       // The note keeps its title; the next leave tries again.
     }
     return true;
-  }, [flush]);
+  }, [createWaiting, draftWaits, flush]);
 
   /**
    * Leaving because the person asked to (another note, the list, the trash, the settings, a new
@@ -1333,7 +1352,8 @@ export function useNotesArea(app: AppSettings) {
   );
 
   const leaveByPerson = useCallback(async (): Promise<boolean> => {
-    const step = leaveStep(await leave(), true, leaveAnyway.current);
+    const asked = Date.now();
+    const step = leaveStep(await leave(), true, leaveAnyway.current, asked);
     if (step === "leave") {
       setNotices((slots) => clearNotice(slots, "unsaved"));
       return true;
@@ -1347,6 +1367,8 @@ export function useNotesArea(app: AppSettings) {
       saveTimer.current = null;
     }
     pending.current = null;
+    // A draft given up is not created later after all.
+    if (noteRef.current?.id === null) untouched.current = textRef.current;
     // Left without the text after a change outside: the row shows the note as its file is now.
     if (conflict.current !== null) void reloadRef.current();
     conflict.current = null;
@@ -1366,7 +1388,9 @@ export function useNotesArea(app: AppSettings) {
   const leaveShared = useCallback(
     async (byPerson: boolean): Promise<boolean> => {
       if (viewRef.current !== "shared") return true;
-      const step = leaveStep(await sharedFlush.current(), byPerson, sharedLeaveAnyway.current);
+      const asked = Date.now();
+      const saved = await sharedFlush.current();
+      const step = leaveStep(saved, byPerson, sharedLeaveAnyway.current, asked);
       const warned = sharedWarned.current;
       if (step === "stay") {
         warnUnsaved(() => sharedLeaving.current.text());
@@ -1911,7 +1935,13 @@ export function useNotesArea(app: AppSettings) {
         const opened = await readNote(ref.folder, ref.id);
         if (mine !== generation.current) return;
         // Typed into the open note while it was read: that text stays and is saved as usual.
-        const typedOn = same && noteRef.current === open && (textWaits() || saving.current !== run);
+        // By note, not by object: a rename or a new color meanwhile makes a new one.
+        const now = noteRef.current;
+        const typedOn =
+          same &&
+          now?.id != null &&
+          sameNote({ folder: now.folder, id: now.id }, ref) &&
+          (textWaits() || saving.current !== run);
         if (!typedOn) showNote(opened, focus);
         setPane("note");
         setView("browse");
@@ -1947,6 +1977,7 @@ export function useNotesArea(app: AppSettings) {
       const today = start?.today;
       const branch = start?.branch;
       draftStart.current = held !== "" ? held : (start?.text ?? "");
+      untouched.current = held !== "" ? "" : draftStart.current;
       show(
         {
           folder,
@@ -2350,8 +2381,8 @@ export function useNotesArea(app: AppSettings) {
       void (async () => {
         const spoken = dictation.settle();
         const said = typeof spoken === "boolean" ? spoken : await spoken;
-        await (creating.current ?? Promise.resolve(true));
-        const saved = await flush();
+        await createWaiting();
+        const saved = (await flush()) && !draftWaits();
         const sharedSaved = await sharedFlush.current();
         await noteFlushed(said && saved && sharedSaved).catch(() => null);
       })();
@@ -2359,7 +2390,7 @@ export function useNotesArea(app: AppSettings) {
     return () => {
       void unlisten.then((stop) => stop?.());
     };
-  }, [flush]);
+  }, [createWaiting, draftWaits, flush]);
 
   useEffect(
     () => () => {
@@ -2422,10 +2453,14 @@ export function useNotesArea(app: AppSettings) {
       // Unsaved, the note keeps its title; the failed save says why.
       if (!(await flush())) return;
       const relinked = await renameNote(open.folder, open.id, title, true);
-      const renamed = { ...open, title, autoTitled: false };
-      noteRef.current = renamed;
-      setNote(renamed);
-      computeStats(textRef.current, renamed);
+      // Another note may show by now: its text must never go into this one.
+      const now = noteRef.current;
+      if (now?.id != null && isOpen({ folder: open.folder, id: open.id })) {
+        const renamed = { ...now, title, autoTitled: false };
+        noteRef.current = renamed;
+        setNote(renamed);
+        computeStats(textRef.current, renamed);
+      }
       void reloadRef.current();
       // Links were rewritten, maybe a link to itself (security review N2): the editor takes the
       // note as it is now, text and version, while nothing typed waits, so the next save after F2

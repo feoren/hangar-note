@@ -357,6 +357,21 @@ describe("a shared note on the desktop", () => {
     expect(api.close).toHaveBeenCalled();
   });
 
+  it("stays on a second close that came before the warning was seen", async () => {
+    await render();
+    await type("Plan\nunsaved");
+    api.save.mockRejectedValue("disk-full");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await request("close");
+    now.mockReturnValue(1_000_300);
+    await request("close");
+    expect(api.close).not.toHaveBeenCalled();
+    now.mockReturnValue(1_002_000);
+    await request("close");
+    expect(api.close).toHaveBeenCalled();
+    now.mockRestore();
+  });
+
   it("lets go of its text while the vault is locked and reads it again once it opens", async () => {
     await render();
     expect(container.querySelector(".cm-content")).not.toBeNull();
@@ -610,10 +625,13 @@ describe("a shared note and dictation", () => {
     await request("flush");
     await heard(words);
     expect(api.noteFlushed).toHaveBeenLastCalledWith(false);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     await request("close");
     expect(api.close).not.toHaveBeenCalled();
+    now.mockReturnValue(1_002_000);
     await request("close");
     expect(api.close).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 
   it("has its microphone button in the footer, where a narrow note has room for it", async () => {

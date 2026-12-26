@@ -483,6 +483,18 @@ describe("note window", () => {
     now.mockRestore();
   });
 
+  it("keeps the window on a second close that came before the warning was seen", async () => {
+    api.writeSticky.mockRejectedValue(new Error("disk full"));
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await render();
+    await type("Nur hier");
+    await request("close");
+    now.mockReturnValue(1_000_300);
+    await request("close");
+    expect(api.closeNote).not.toHaveBeenCalled();
+    now.mockRestore();
+  });
+
   it("does not close a note over the size limit on the first try", async () => {
     await render();
     await type("x".repeat(1024 * 1024 + 1));
@@ -1908,12 +1920,15 @@ describe("note window with tabs", () => {
 
   it("closes all tabs only on a second try when this one cannot save", async () => {
     api.writeSticky.mockRejectedValue("disk-full");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     await render();
     await type("Milch");
     await request("close");
     expect(api.closeTabs).not.toHaveBeenCalled();
+    now.mockReturnValue(1_002_000);
     await request("close");
     expect(api.closeTabs).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 
   it("puts back its own note with the cross on its tab, saved first", async () => {
@@ -2227,10 +2242,13 @@ describe("note window and dictation", () => {
     expect(api.noteFlushed).not.toHaveBeenCalled();
     await heard(words);
     expect(api.noteFlushed).toHaveBeenLastCalledWith(false);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     await request("close");
     expect(api.closeNote).not.toHaveBeenCalled();
+    now.mockReturnValue(1_002_000);
     await request("close");
     expect(api.closeNote).toHaveBeenCalledTimes(1);
+    now.mockRestore();
   });
 
   it("switches the tab only once the words are written", async () => {

@@ -403,8 +403,9 @@ export class Dictation {
 
   /** As [`settle`], for a window the person closes: asked a second time, it goes. */
   mayClose(): boolean | Promise<boolean> {
+    const asked = Date.now();
     const decide = (settled: boolean) => {
-      if (!settled) return this.leaving.refused();
+      if (!settled) return this.leaving.refused(asked);
       this.leaving.reset();
       return true;
     };
