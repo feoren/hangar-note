@@ -24,7 +24,9 @@ import {
   selectionKeyLabels,
   chatShortcutLabel,
   findShortcutLabel,
+  besideLabels,
   focusShortcutLabel,
+  paneShortcutLabel,
   foldShortcutLabel,
   shortcutLabel,
   tableBarShortcutLabel,
@@ -158,6 +160,13 @@ export function keyList(m: KeyListModel, dictation: DictationKey | null = null):
     fixed(sidebarShortcutLabel(PLATFORM, t), t("nav.toggle")),
     // The focus mode, and folding the section at the cursor (ADR 0063).
     fixed(focusShortcutLabel(PLATFORM, t), t("focus.mode")),
+    // The notes side by side (ADR 0071).
+    fixed(t("links.keys", besideLabels(PLATFORM, t)), t("panes.beside")),
+    fixed(
+      `${paneShortcutLabel("next", PLATFORM, t)}, ${paneShortcutLabel("previous", PLATFORM, t)}`,
+      t("panes.next"),
+    ),
+    fixed(paneShortcutLabel("large", PLATFORM, t), t("panes.largeKey")),
     fixed(foldShortcutLabel(PLATFORM, t), t("section.toggle")),
     fixed(printShortcutLabel(PLATFORM, t), t("keys.print")),
     // In the open note; F3 goes on in it.

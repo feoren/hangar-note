@@ -69,6 +69,7 @@ import {
   UndoIcon,
   UpdateIcon,
 } from "./icons";
+import { LayoutPicture } from "./LayoutGlyph";
 import type { MenuItem } from "./PopupMenu";
 import { askSection } from "./settingsSections";
 import { chatShortcutLabel, foldShortcutLabel, shortcutLabel } from "./shortcuts";
@@ -141,6 +142,9 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   searchNotes: { icon: <SearchIcon size={SIZE} />, words: "palette.words.find" },
   sidebar: { icon: <SidebarIcon size={SIZE} /> },
   focus: { icon: <ExpandIcon size={SIZE} />, words: "palette.words.focus" },
+  layout: { words: "palette.words.layout" },
+  paneNext: { icon: <LayoutPicture layout="pair" zone={1} />, words: "palette.words.layout" },
+  paneLarge: { icon: <ExpandIcon size={SIZE} />, words: "palette.words.layout" },
   fold: { icon: <OutlineIcon size={SIZE} />, words: "palette.words.fold" },
   heading: { icon: <HeadingIcon size={SIZE} />, words: "palette.words.outline" },
   "level:private": { icon: <PersonIcon size={SIZE} /> },
@@ -218,7 +222,7 @@ export function paletteCommands({
     .flatMap((group) => group.items)
     .flatMap((item): PaletteCommand[] => {
       if (item.type !== "action" || item.id === undefined || item.disabled === true) return [];
-      const { id, label, shortcut, checked, run } = item;
+      const { id, label, shortcut, checked, icon, run } = item;
       // In a menu "Private" or "Paper" stands among its like; alone in a list it says too little.
       const name = id.startsWith("level:")
         ? t("palette.goTo", { name: label })
@@ -229,7 +233,7 @@ export function paletteCommands({
       if (forNote && m.view === "browse" && !noteShown) return [];
       // On the page of a shared or locked note its search is all there is: no group of its own.
       const group = forNote && noteShown ? ("note" as const) : ("general" as const);
-      return [make({ id, group, label: name, shortcut, checked, run })];
+      return [make({ id, group, label: name, icon, shortcut, checked, run })];
     });
 
   const fromItem = (item: MenuItem, name?: MessageKey): PaletteCommand[] => {

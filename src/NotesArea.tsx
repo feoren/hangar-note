@@ -17,6 +17,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -160,6 +161,14 @@ export function NotesArea({ app }: { app: AppSettings }) {
   const sideWidth = clampColumnWidth(SIDEBAR_COLUMN, sideWish.wish, windowWidth);
   const layout = layoutFor(m.look, windowWidth, sideShown ? sideWidth : 0);
   const narrow = narrowRoom(windowWidth, sideShown ? sideWidth : 0);
+  // Notes stand side by side only in hangar's look with its list beside them (ADR 0071). Elsewhere
+  // the focused note shows as the only one, and the others wait as they are.
+  const besides = layout === "hangar";
+  const { setOffered, setAlone } = m.side;
+  useLayoutEffect(() => {
+    setOffered(besides);
+    if (!besides) setAlone(true);
+  }, [besides, setOffered, setAlone]);
   /** The room beside the sidebar, where hangar's list and note share the width. */
   const listRoom = windowWidth - (sideShown ? sideWidth : 0);
   const listWidth = clampColumnWidth(LIST_COLUMN, listWish.wish, listRoom);
@@ -277,9 +286,11 @@ export function NotesArea({ app }: { app: AppSettings }) {
     if (active instanceof HTMLElement && active !== document.body && active.offsetParent !== null) {
       return;
     }
-    const page = document.querySelector<HTMLElement>(
-      ".note-page .note-preview, .note-page .cm-content",
-    );
+    const inside = ".note-page .note-preview, .note-page .cm-content";
+    // Of several notes side by side the focused one (ADR 0071).
+    const page =
+      document.querySelector(".note-pane[data-active]")?.querySelector<HTMLElement>(inside) ??
+      document.querySelector<HTMLElement>(inside);
     if (page === null) restoreFocusRef.current();
     else page.focus({ preventScroll: true });
   }, [focusMode]);

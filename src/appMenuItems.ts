@@ -13,19 +13,24 @@
 // An entry's `id` is its name in the command search (ADR 0059), which offers the same entries.
 // "Export …" and "Print …" have none: the open note's own menu brings them there.
 
+import { createElement } from "react";
+
 import type { AppMenuGroup, AppMenuItem } from "./AppMenu";
 import type { Translate } from "./i18n";
+import { LayoutPicture } from "./LayoutGlyph";
 import { LOOK_NAMES, LOOKS, type Look } from "./looks";
 import {
   editShortcutLabel,
   findShortcutLabel,
   focusShortcutLabel,
+  paneShortcutLabel,
   hubShortcutLabel,
   levelShortcutLabel,
   paletteShortcutLabels,
   printShortcutLabel,
   sidebarShortcutLabel,
 } from "./shortcuts";
+import { LAYOUT_IDS, LAYOUT_NAMES } from "./snapLayouts";
 import { PLATFORM, type NotesModel } from "./useNotesArea";
 
 export interface SidebarState {
@@ -259,6 +264,7 @@ export function appMenuGroups(
       disabled: !focus.offered,
       run: focus.toggle,
     },
+    ...layoutItems(m),
     separator("sep-levels"),
     ...m.levelTabs.map((tab, index): AppMenuItem => ({
       type: "action",
@@ -301,5 +307,49 @@ export function appMenuGroups(
     { label: t("menu.edit"), items: edit },
     { label: t("menu.view"), items: view },
     { label: t("menu.help"), items: helpItems(t, help) },
+  ];
+}
+
+/** The notes side by side (ADR 0071), where the look and the window can show them. */
+function layoutItems({ t, side, view }: NotesModel): AppMenuItem[] {
+  if (!side.offered || view !== "browse") return [];
+  const { layout, large } = side.arrangement;
+  return [
+    { type: "separator", key: "sep-layouts" },
+    ...LAYOUT_IDS.map((each): AppMenuItem => ({
+      type: "action",
+      id: `layout:${each}`,
+      label: t(LAYOUT_NAMES[each]),
+      checked: each === layout,
+      radio: true,
+      icon: createElement(LayoutPicture, { layout: each }),
+      run: () => {
+        side.chooseLayout(each);
+      },
+    })),
+    ...(side.several
+      ? [
+          {
+            type: "action" as const,
+            id: "paneNext",
+            label: t("panes.next"),
+            shortcut: paneShortcutLabel("next", PLATFORM, t),
+            run: () => {
+              side.stepFocus(1);
+            },
+          },
+          {
+            type: "action" as const,
+            id: "paneLarge",
+            label: t("panes.large"),
+            shortcut: paneShortcutLabel("large", PLATFORM, t),
+            checked: large || side.alone,
+            disabled: side.alone,
+            run: () => {
+              side.toggleLarge();
+            },
+          },
+        ]
+      : []),
   ];
 }

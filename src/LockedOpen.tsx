@@ -20,7 +20,8 @@ import { CursorFooter } from "./CursorFooter";
 import { createCursorStore } from "./cursorStats";
 import type { NoteEditor } from "./editor";
 import { relativeTime } from "./format";
-import { edgeDot, LIST_ID } from "./HangarLayout";
+import { edgeDot } from "./edgeDot";
+import { LIST_ID } from "./HangarLayout";
 import { UNTITLED_TITLES, useT } from "./i18n";
 import {
   AlertIcon,

@@ -1424,10 +1424,24 @@ describe("notes area: pins, the note of the day and templates (ADR 0015)", () =>
     expect(container.textContent).toContain(t("notes.heldHint"));
     await click(button(t("notes.copyMarkdown")));
     expect(api.copyText).toHaveBeenCalledWith("Neu und mehr");
-    // Leaving it would lose the text, which is nowhere on disk: it warns first.
+    // Leaving it would lose the text, which is nowhere on disk: it asks for the note once more,
+    // without bringing the sticky note up again, and warns.
     await click(button(t("notes.backToList")));
-    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
     expect(api.deleteNote).not.toHaveBeenCalled();
+    expect(api.createTodayNote).toHaveBeenCalledTimes(2);
+    expect(api.toDesktop).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
+    // Its sticky note was closed meanwhile: the words go below the note's own.
+    api.createTodayNote.mockImplementation((_day: string, title: string) =>
+      Promise.resolve({ note: opened(B, title, { text: "Bestehend" }), existed: true }),
+    );
+    await click(button(t("notes.backToList")));
+    expect(api.writeNote.mock.calls.at(-1)?.slice(0, 3)).toEqual([
+      GENERAL,
+      B,
+      "Bestehend\n\nNeu und mehr",
+    ]);
+    expect(container.querySelector(".notes-stuck")).toBeNull();
   });
 
   it("starts a new note of today with the day plan when the settings say so", async () => {
@@ -1600,6 +1614,20 @@ describe("notes area: requests and quick note", () => {
     await click(button(t("notes.copyMarkdown")));
     expect(api.copyText).toHaveBeenCalledWith(editor.text);
     expect(container.textContent).toContain(t("notes.copied"));
+  });
+
+  it("does not let a held capture go when another note is clicked", async () => {
+    api.getStatus.mockResolvedValue(readOnly);
+    api.takeHubRequests.mockResolvedValue([capture]);
+    api.createNote.mockRejectedValue("read-only");
+    await render();
+    const held = editor.text;
+    const asked = api.createNote.mock.calls.length;
+    await click(rowButton("Einkaufen"));
+    expect(editor.text).toBe(held);
+    // It is only held: no note is made of it here.
+    expect(api.createNote).toHaveBeenCalledTimes(asked);
+    expect(container.querySelector(".notes-stuck")?.textContent).toContain(t("notes.leaveUnsaved"));
   });
 
   it("names the source of a held capture instead of its folder", async () => {

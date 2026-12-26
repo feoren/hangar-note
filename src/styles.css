@@ -8313,7 +8313,7 @@ pre.versions-text {
 }
 
 /* The text says it already. */
-.notes-shell[data-focus] .hangar-title:not([data-own]) {
+.notes-shell[data-focus] .note-pane:not(.framed) .hangar-title:not([data-own]) {
   visibility: hidden;
 }
 
@@ -11552,4 +11552,323 @@ p.shared-line {
 
 .cleanup-actions p {
   flex: 1 1 200px;
+}
+
+/* ---- Notes side by side (NotePanes.tsx, ADR 0071), after Hangar's snap layouts ---- */
+
+/* One note fills its column as ever; beside others each is a framed card with a gap around it. */
+.note-panes {
+  position: relative;
+  display: flex;
+  grid-area: note;
+  min-width: 0;
+  min-height: 0;
+}
+
+.note-panes > .note-pane {
+  flex: 1;
+}
+
+.note-panes > .note-pane:is(.framed, .behind) {
+  position: absolute;
+}
+
+.note-panes > .note-pane.framed {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* The focused note: the frame in the accent, and its title is the only one in full strength. */
+.note-panes > .note-pane.framed[data-active] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.note-panes > .note-pane.framed:not([data-active]) .hangar-title .note-title {
+  color: var(--note-muted);
+}
+
+/* Out of sight, not gone: its place in the text and what it has open stay as they are. */
+.note-panes > .note-pane.behind {
+  visibility: hidden;
+}
+
+.head-extra,
+.head-look {
+  display: contents;
+}
+
+.layout-button .layout-glyph-own {
+  fill: currentColor;
+}
+
+.layout-button .layout-glyph-other,
+.menu-picture .layout-glyph-other {
+  stroke: currentColor;
+}
+
+/* The head is the note's handle: dragged it changes its place, double-clicked it goes large. */
+.in-split .hangar-head {
+  user-select: none;
+}
+
+.pane-empty {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.menu-picture {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+/* The margin beside the text goes with the pane, not with the window. */
+.in-split > .note-body {
+  --page-pad: clamp(16px, 5cqi, 48px);
+}
+
+/* What a narrow pane leaves out of its head stands in its "…" menu; the looks are in the app menu. */
+@container (max-width: 660px) {
+  .in-split .hangar-desktop {
+    justify-content: center;
+    width: 32px;
+    padding: 0;
+  }
+
+  .in-split .hangar-desktop .ghost-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container (max-width: 340px) {
+  .in-split .head-color {
+    display: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .in-split :is(.head-extra, .head-look, .hangar-progress) {
+    display: none;
+  }
+}
+
+/* Where a note of the list shows: the layout in miniature with its own zone filled. */
+.layout-glyph {
+  display: inline-flex;
+  flex: none;
+  padding-left: 2px;
+  line-height: 0;
+}
+
+.layout-glyph-own {
+  fill: var(--accent);
+}
+
+.layout-glyph-other {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+/* Splitters between the panes of a snap layout (PaneSplitters.tsx). At rest the gap between the
+   framed panes already reads as the border, so the line only shows on hover, focus and drag. */
+.pane-splitter {
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+}
+
+.pane-splitter.vertical {
+  cursor: col-resize;
+}
+
+.pane-splitter.horizontal {
+  cursor: row-resize;
+}
+
+.pane-splitter::after {
+  content: "";
+  position: absolute;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+
+.pane-splitter.vertical::after {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+}
+
+.pane-splitter.horizontal::after {
+  left: 0;
+  right: 0;
+  top: calc(50% - 1px);
+  height: 2px;
+}
+
+.pane-splitter:hover::after,
+.pane-splitter:focus-visible::after,
+.pane-splitter.dragging::after {
+  background: var(--accent);
+}
+
+.pane-splitter:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-splitter::after {
+    transition: none;
+  }
+}
+
+body.resizing-vertical,
+body.resizing-vertical * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+body.resizing-horizontal,
+body.resizing-horizontal * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+/* The bar with the layouts at the top of the notes (SnapBar.tsx) */
+.snap-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px var(--shadow);
+  transform: translateX(-50%);
+  animation: snap-bar-in 140ms ease-out;
+}
+
+/* While a note is dragged the bar stays below the heads: a head is a place to drop on, too. */
+.snap-bar.drag {
+  top: 64px;
+}
+
+.snap-bar.pick {
+  padding: 10px 12px 12px;
+}
+
+@keyframes snap-bar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+
+.snap-caption {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.snap-layouts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.snap-thumb {
+  flex: none;
+  width: 62px;
+  height: 42px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.snap-thumb.current {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.snap-zones {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.snap-zone {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--muted) 34%, transparent);
+  border-radius: 3px;
+  transition: background-color 80ms ease-out;
+}
+
+.snap-zone.lit {
+  background: var(--accent);
+}
+
+.snap-bar.pick .snap-zone:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* Where the note will show: the zone's outline in the panes area. */
+.snap-preview {
+  position: absolute;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  transition:
+    left 120ms ease-out,
+    top 120ms ease-out,
+    width 120ms ease-out,
+    height 120ms ease-out;
+}
+
+.snap-preview-label {
+  padding: 6px 12px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snap-bar {
+    animation: none;
+  }
+
+  .snap-zone,
+  .snap-preview {
+    transition: none;
+  }
 }

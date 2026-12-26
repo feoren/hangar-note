@@ -22,8 +22,8 @@ export interface LinkPreviewContent {
 }
 
 export interface LinkPreviewSource {
-  /** The note `title` names from where the person is, `null` when there is none. */
-  read: (title: string) => Promise<LinkPreviewContent | null>;
+  /** The note `title` names from where `link` stands, `null` when there is none. */
+  read: (title: string, link: HTMLElement) => Promise<LinkPreviewContent | null>;
   /** The app's quiet Markdown preview: no HTML of the note's, nothing loaded. */
   render: (markdown: string) => Promise<string>;
   words: {
@@ -114,7 +114,7 @@ export function installLinkPreview(source: LinkPreviewSource): () => void {
     heading.textContent = title;
     let parts: HTMLElement[];
     try {
-      const found = await source.read(title);
+      const found = await source.read(title, link);
       if (request !== asked) return;
       if (found === null) {
         parts = [heading, line("link-preview-note", source.words.missing)];
