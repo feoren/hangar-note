@@ -5,6 +5,7 @@
 import { ChatButton, NoteChat } from "./NoteChat";
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { LayoutGlyph } from "./LayoutGlyph";
 import { rowCategories, rowDots } from "./categories";
 import {
   noteTone,
@@ -407,8 +408,10 @@ export function RowMeta({
   const { t } = m;
   const progress = row.progress !== null && row.progress.total > 0 ? row.progress : null;
   const time = row.updatedAt === null ? "" : relativeTime(row.updatedAt, m.now, m.language);
+  const placement = m.side.placementOf(row);
   return (
     <>
+      {placement !== null && <LayoutGlyph placement={placement} />}
       {m.selection.isSelected(row) && (
         <span className="note-row-mark note-row-selected" title={t("selection.selected")}>
           <CheckIcon size={14} />
@@ -553,6 +556,7 @@ export function NoteRowItem(props: RowProps) {
     },
     [key],
   );
+  const placement = m.side.placementOf(row);
   const seen = [
     row,
     tools,
@@ -573,6 +577,9 @@ export function NoteRowItem(props: RowProps) {
     m.rowHiddenBy(row),
     m.rowWaiting(row),
     tools && m.menuOpen("rowColor", row),
+    placement?.layout,
+    placement?.zone,
+    placement?.ratios,
   ];
   return <RowView {...props} seen={seen} latest={latest} register={register} />;
 }
@@ -929,7 +936,8 @@ export function NotePage({ m, heading = true }: { m: NotesModel; heading?: boole
           dangerouslySetInnerHTML={{ __html: previewHtml ?? "" }}
         />
       )}
-      <EditorHost attach={m.attachEditorHost} hidden={m.preview} />
+      {/* An element per pane: in one taken over from another pane its editor would stay (ADR 0071). */}
+      <EditorHost key={m.paneIndex} attach={m.attachEditorHost} hidden={m.preview} />
       <Backlinks m={m} />
       {note !== null && !note.onDesktop && m.sections !== null && (
         <NoteOutline t={t} sections={m.sections} />
@@ -1003,6 +1011,7 @@ export function NoteFooter({ m }: { m: NotesModel }) {
           open={m.chat.open}
           hidden={m.chat.hidden}
           onOpenChange={m.chat.setOpen}
+          keys={m.chat.keys}
         />
       </div>
       <CursorFooter

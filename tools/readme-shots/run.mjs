@@ -3495,6 +3495,83 @@ const SCENES = [
 ];
 SCENES.push(...sectionScenes());
 
+/**
+ * Check scenes of the notes side by side (ADR 0071). They begin as a restart does, from what the
+ * window kept.
+ */
+function paneScenes() {
+  const NOTES = {
+    checklist: ["a1b2c3d4e5f6", "Release checklist"],
+    sync: ["c3d4e5f6a1b2", "Weekly sync"],
+    ideas: ["b2c3d4e5f6a1", "API ideas"],
+    snippets: ["f6a1b2c3d4e5", "Shell snippets"],
+  };
+  const kept = (layout, names, ratios = {}) => ({
+    "hangar-note.area.panes": JSON.stringify({
+      layout,
+      focus: 0,
+      notes: names.map((name) =>
+        name === null ? null : { folderKey: "general", id: NOTES[name][0] },
+      ),
+      ratios,
+    }),
+  });
+  const scene = (name, layout, names, more = {}) => ({
+    name: `panes-${name}`,
+    file: `notizen-nebeneinander-${name}`,
+    maxBytes: 900 * KB,
+    look: "hangar",
+    check: true,
+    storage: kept(layout, names),
+    steps: [
+      ...names
+        .filter((each) => each !== null)
+        .map((each) => ({ ready: shows(".note-pane .cm-content", NOTES[each][1]) })),
+      { run: BLUR, ready: "true" },
+      ...(more.then ?? []),
+    ],
+    ...more,
+  });
+  const all = ["checklist", "sync", "ideas", "snippets"];
+  const pick = {
+    run: click(".note-pane[data-active] .layout-button"),
+    ready: count(".snap-bar .snap-thumb", 6),
+  };
+  const large = {
+    run: click(".note-pane[data-active] .pane-large"),
+    ready: count(".note-pane.behind", 1),
+  };
+  const row = { selector: ".note-row", text: "Reading list" };
+  return [
+    scene("eins", "single", ["checklist"], {
+      storage: {},
+      steps: openNote(NOTES.checklist[1]),
+    }),
+    scene("zwei", "pair", all.slice(0, 2)),
+    scene("drei", "triple", all.slice(0, 3)),
+    scene("gross", "mainStack", all.slice(0, 3)),
+    scene("vier", "quad", all),
+    scene("untereinander", "rows", all.slice(0, 2)),
+    scene("leer", "pair", ["checklist", null]),
+    scene("ziehen", "pair", all.slice(0, 2), {
+      drag: { from: row, to: { selector: '[data-pane="1"] .note-body', text: "" } },
+    }),
+    scene("auswahl", "pair", all.slice(0, 2), { then: [pick] }),
+    scene("gross-gemacht", "quad", all, { then: [large] }),
+    scene("schmal", "triple", all.slice(0, 3), { width: 900 }),
+    scene("schmal-zwei", "pair", all.slice(0, 2), { width: 1060 }),
+    scene("menue", "pair", all.slice(0, 2), {
+      then: [
+        { run: click(".menu-button"), ready: shows(".menu-panel") },
+        { run: click(".menu-item", uiText("menu.view")), ready: count(".menu-picture", 6) },
+      ],
+    }),
+    scene("fokus", "pair", all.slice(0, 2), { keys: ["F11"] }),
+  ];
+}
+
+SCENES.push(...paneScenes());
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = createNetServer();

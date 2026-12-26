@@ -26,6 +26,10 @@ export interface Notice {
   secondAction?: NoticeAction | undefined;
   /** Where an error came from: a save error goes once a save works again. */
   source?: "save" | undefined;
+  /** The note pane it came from (ADR 0071): only that pane's next good save clears it. */
+  pane?: number | undefined;
+  /** The note it is about, named while several notes show side by side. */
+  about?: string | undefined;
 }
 
 interface Props {
@@ -79,6 +83,7 @@ export function NoticeSlot({ shown, onDismiss, onFocusLost }: Props) {
         {which === "info" ? <InfoIcon /> : <AlertIcon />}
       </span>
       <p className="notice-text">
+        {item.about !== undefined && <strong className="notice-about">{item.about}: </strong>}
         {item.message}
         {item.detail !== undefined && (
           <>

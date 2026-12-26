@@ -5,12 +5,20 @@
 
 export const LEAVE_ANYWAY_MS = 10_000;
 
+/**
+ * A try asked for sooner than this after the first one was refused is no second one: the click was
+ * on its way before the warning could be seen (a double click, or two notes clicked in a row while
+ * the save took its time).
+ */
+export const WARNING_SEEN_MS = 600;
+
 export interface LeaveAnyway {
   /**
    * A try to leave failed to save. `true`: it is the second within `LEAVE_ANYWAY_MS` of the
-   * first, so leave without the text. `false`: the first, so stay and warn.
+   * first, so leave without the text. `false`: the first, so stay and warn. `asked`: when the
+   * person asked for this try, where its save may have taken a while (`WARNING_SEEN_MS`).
    */
-  refused: () => boolean;
+  refused: (asked?: number) => boolean;
   /** A save worked or the note was left: the next refusal is a first one again. */
   reset: () => void;
 }
@@ -39,8 +47,13 @@ export function leaveStep(saved: boolean, byPerson: boolean, guard: LeaveAnyway)
 export function createLeaveAnyway(now: () => number = () => Date.now()): LeaveAnyway {
   let refusedAt: number | null = null;
   return {
-    refused: () => {
+    refused: (asked) => {
       const at = now();
+      // Asked for before the warning was seen: it stays the first try.
+      if (refusedAt !== null && asked !== undefined && asked - refusedAt < WARNING_SEEN_MS) {
+        refusedAt = at;
+        return false;
+      }
       if (refusedAt !== null && at - refusedAt >= 0 && at - refusedAt < LEAVE_ANYWAY_MS) {
         refusedAt = null;
         return true;

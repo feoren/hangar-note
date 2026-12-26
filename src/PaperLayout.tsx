@@ -11,7 +11,7 @@ import { CardBoard, type CardProps } from "./CardBoard";
 import { CardModeSwitch } from "./CardModeSwitch";
 import { colorName, noteTone, toneVariables } from "./colors";
 import { CloseIcon, DesktopIcon, MoreIcon, TidyIcon } from "./icons";
-import { edgeDot } from "./HangarLayout";
+import { edgeDot } from "./edgeDot";
 import { FocusLeave } from "./FocusLeave";
 import { Intro } from "./Intro";
 import { LookSwitch } from "./LookSwitch";

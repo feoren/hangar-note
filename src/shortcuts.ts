@@ -62,6 +62,12 @@
 // the app and no text field uses it, and programs know it as "only this". macOS shows the desktop
 // with F11, so there it is Shift+Cmd+F.
 //
+// The notes side by side (ADR 0071): F6 and Shift+F6 go to the next and the previous pane, as in
+// Hangar, in Windows and in every browser; Shift+F11 shows the focused note large and back, beside
+// F11 for the whole window. macOS keeps F11 for itself, so there it is Option+Cmd+Return, which
+// CodeMirror leaves free. On a row of the list Alt+click and Alt+Enter open the note beside:
+// Ctrl+click and Shift+click choose notes (ADR 0033).
+//
 // The app menu binds nothing itself: it names the notes area's keys, and beside them the editor's
 // own (Ctrl+Z, Ctrl+Y, Ctrl+A; CodeMirror binds them).
 //
@@ -217,6 +223,44 @@ export function matchFocusShortcut(event: KeyInfo, platform: Platform): boolean 
 
 export function focusShortcutLabel(platform: Platform, t: Translate): string {
   return platform === "mac" ? chordLabel(FOCUS_MAC, platform, t) : "F11";
+}
+
+export type PaneKey = "next" | "previous" | "large";
+
+/** What a key does with the notes side by side (ADR 0071), or `null`. */
+export function matchPaneShortcut(event: KeyInfo, platform: Platform): PaneKey | null {
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+  if (platform === "mac" && key === "Enter" && altKey && metaKey && !ctrlKey && !shiftKey) {
+    return "large";
+  }
+  if (altKey || ctrlKey || metaKey) return null;
+  if (key === "F6") return shiftKey ? "previous" : "next";
+  return platform !== "mac" && key === "F11" && shiftKey ? "large" : null;
+}
+
+export function paneShortcutLabel(key: PaneKey, platform: Platform, t: Translate): string {
+  if (key === "large") return platform === "mac" ? "⌥⌘↩" : `${t("key.shift")}+F11`;
+  if (key === "next") return "F6";
+  return platform === "mac" ? "⇧F6" : `${t("key.shift")}+F6`;
+}
+
+/** Alt+click on a note of the list opens it beside the others (ADR 0071). */
+export function isBesideClick(
+  event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
+): boolean {
+  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+}
+
+/** Alt+Enter on a note of the list does the same. */
+export function matchBesideShortcut(event: KeyInfo): boolean {
+  return event.key === "Enter" && isBesideClick(event);
+}
+
+/** "Alt+Klick" and "Alt+Eingabe", for the shortcuts dialog and the menu. */
+export function besideLabels(platform: Platform, t: Translate): { click: string; key: string } {
+  const alt = platform === "mac" ? "⌥" : `${t("key.alt")}+`;
+  const click = t("links.click");
+  return { click: `${alt}${click}`, key: platform === "mac" ? "⌥↩" : `${alt}${t("key.enter")}` };
 }
 
 /** Ctrl+Shift+A (Shift+Cmd+A on macOS): open or close the chat of the note. */

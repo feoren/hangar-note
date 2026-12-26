@@ -6,6 +6,7 @@
 // question while the note stops offering the chat: what waits never vanishes without a word.
 
 import {
+  useId,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -160,13 +161,16 @@ export interface NoteChatProps {
   /** The note can be asked about now: Hangar is there and the note can be written. */
   offered: boolean;
   open: boolean;
+  /** Whether its keys are meant for it: of several notes side by side only the focused one. */
+  keys?: boolean;
   onOpenChange: (open: boolean) => void;
   /** The note cannot show it now (rolled up, preview): the chat stays as it is, unseen. */
   hidden?: boolean | undefined;
 }
 
 export function NoteChat(props: NoteChatProps) {
-  const { host, shared, offered, open, onOpenChange, hidden = false } = props;
+  const { host, shared, offered, open, onOpenChange, hidden = false, keys = true } = props;
+  const consentText = useId();
   const t = useT();
   const [controller] = useState(() => createChatController(host, chatBackend, { shared }));
   // The windows build the host anew while drawing; its functions read their refs when called.
@@ -223,7 +227,7 @@ export function NoteChat(props: NoteChatProps) {
   const leaveRef = useRef(() => {});
   const reachable = offered || shown;
   useEffect(() => {
-    if (!reachable) return;
+    if (!reachable || !keys) return;
     const onKey = (event: KeyboardEvent) => {
       if (!matchChatShortcut(event, PLATFORM) || behindDialog(anchor.current)) return;
       event.preventDefault();
@@ -235,7 +239,7 @@ export function NoteChat(props: NoteChatProps) {
     return () => {
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [reachable, open, hidden, onOpenChange]);
+  }, [reachable, keys, open, hidden, onOpenChange]);
 
   // The focus follows the person, never the run: the question after opening, and again after a
   // step of the chat only when the focus was in the chat already. It never lands on
@@ -466,9 +470,9 @@ export function NoteChat(props: NoteChatProps) {
             role="alertdialog"
             tabIndex={-1}
             aria-label={t("chat.consentTitle")}
-            aria-describedby="chat-consent-text"
+            aria-describedby={consentText}
           >
-            <p id="chat-consent-text">
+            <p id={consentText}>
               <Named
                 text={phase.network ? "chat.consentNetwork" : "chat.consentCloud"}
                 name={phase.source}

@@ -28,6 +28,11 @@ import {
   matchPaletteShortcut,
   matchPrintShortcut,
   matchFocusShortcut,
+  matchPaneShortcut,
+  matchBesideShortcut,
+  isBesideClick,
+  besideLabels,
+  paneShortcutLabel,
   matchFoldShortcut,
   focusShortcutLabel,
   foldShortcutLabel,
@@ -1110,5 +1115,54 @@ describe("matchTableBarShortcut", () => {
     for (const other of [{ altKey: false }, { ctrlKey: true }, { shiftKey: true }, { key: "F9" }]) {
       expect(matchTableBarShortcut(event(other))).toBe(false);
     }
+  });
+});
+
+describe("the notes side by side (ADR 0071)", () => {
+  const de = createTranslator("de");
+
+  it("goes to the next and the previous pane with F6 and Shift+F6 everywhere", () => {
+    for (const platform of ["windows", "mac", "linux"] as const) {
+      expect(matchPaneShortcut(press({ key: "F6" }), platform)).toBe("next");
+      expect(matchPaneShortcut(press({ key: "F6", shift: true }), platform)).toBe("previous");
+      for (const more of [{ ctrl: true }, { alt: true }, { meta: true }]) {
+        expect(matchPaneShortcut(press({ key: "F6", ...more }), platform)).toBeNull();
+      }
+    }
+  });
+
+  it("shows one note large with Shift+F11, which the focus mode leaves free", () => {
+    const large = press({ key: "F11", shift: true });
+    expect(matchPaneShortcut(large, "windows")).toBe("large");
+    expect(matchFocusShortcut(large, "windows")).toBe(false);
+    expect(matchPaneShortcut(press({ key: "F11" }), "windows")).toBeNull();
+    // macOS keeps F11 for itself.
+    expect(matchPaneShortcut(large, "mac")).toBeNull();
+    const enter = { key: "Enter", alt: true, meta: true };
+    expect(matchPaneShortcut(press(enter), "mac")).toBe("large");
+    expect(matchPaneShortcut(press({ ...enter, shift: true }), "mac")).toBeNull();
+    expect(matchPaneShortcut(press(enter), "windows")).toBeNull();
+  });
+
+  it("opens beside with Alt alone: Ctrl and Shift choose notes", () => {
+    const click = { altKey: true, ctrlKey: false, metaKey: false, shiftKey: false };
+    expect(isBesideClick(click)).toBe(true);
+    for (const other of ["ctrlKey", "metaKey", "shiftKey"]) {
+      expect(isBesideClick({ ...click, [other]: true })).toBe(false);
+    }
+    expect(isBesideClick({ ...click, altKey: false })).toBe(false);
+    expect(matchBesideShortcut(press({ key: "Enter", alt: true }))).toBe(true);
+    expect(matchBesideShortcut(press({ key: "Enter" }))).toBe(false);
+    expect(matchBesideShortcut(press({ key: "a", alt: true }))).toBe(false);
+  });
+
+  it("names the keys per platform and language", () => {
+    expect(paneShortcutLabel("next", "windows", de)).toBe("F6");
+    expect(paneShortcutLabel("previous", "windows", de)).toBe("Umschalt+F6");
+    expect(paneShortcutLabel("large", "windows", de)).toBe("Umschalt+F11");
+    expect(paneShortcutLabel("previous", "mac", de)).toBe("⇧F6");
+    expect(paneShortcutLabel("large", "mac", de)).toBe("⌥⌘↩");
+    expect(besideLabels("windows", de)).toEqual({ click: "Alt+Klick", key: "Alt+Eingabe" });
+    expect(besideLabels("mac", de)).toEqual({ click: "⌥Klick", key: "⌥↩" });
   });
 });

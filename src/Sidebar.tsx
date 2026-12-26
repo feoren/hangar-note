@@ -611,7 +611,8 @@ function CategoryList({
   list: React.RefObject<HTMLElement | null>;
 }) {
   const { t } = m;
-  const dragging = m.drag !== null;
+  // A pane whose note the list does not have goes to another pane only.
+  const dragging = m.drag !== null && m.drag.what.row !== null;
 
   /** Back onto a pill (or the "+") after its field closed with the keyboard. */
   const focusEntry = (key: string) => {

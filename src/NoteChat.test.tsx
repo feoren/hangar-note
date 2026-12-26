@@ -617,7 +617,7 @@ describe("the chat panel", () => {
     });
     await render(true);
     await ask("Change it");
-    const text = container.querySelector("#chat-consent-text");
+    const text = container.querySelector("[role='alertdialog'] > p");
     expect(text?.querySelector("bdi")?.textContent).toBe("שלום");
     expect(text?.textContent).toContain("go to שלום. Send them? Your consent");
   });

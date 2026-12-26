@@ -79,6 +79,15 @@ opens them again.
   it. The next time you open the note, all of it is there again.
 - **Only the note.** `F11` hides the sidebar, the list and the tools of the main window. `F11`,
   `Escape` or the button at the top right bring them back. Warnings stay in sight.
+- **Notes side by side.** The main window shows up to four notes at once in the Hangar look: drag a
+  note from the list onto the open one, onto its edge or onto one of the small pictures at the top,
+  or press `Alt` and click it. The button with the small picture in a note's head changes the
+  layout. Drag a note by its head onto another one to swap the two, or onto a small picture to choose
+  another layout; let go over its own place and nothing changes. A note in the list that is open
+  already swaps places the same way. Drag the gap between notes to resize them, double-click a head
+  to see only that note and again to bring the others back. Each note saves on its own, the frame shows
+  which one the keys and menus act on, and the same notes are there at the next start. In a window
+  too small for them only the one you are in shows. Shared and locked notes open alone.
 - **Quick notes.** `Ctrl+Shift+N` starts a new note that takes its title from its first line until
   you rename it with `F2`.
 - **A new note in one click, from anywhere.** Pin _New note (Hangar Note)_ from the Start menu to
@@ -87,7 +96,8 @@ opens them again.
   combination or switch it off.
 - **Saved as you type.** There is no save button. If a save fails, one plain sentence at the
   bottom of the window says what happened and what helps, and the text stays in the editor so you
-  can copy it.
+  can copy it. That holds for a new note that could not be made as well: leaving it or quitting
+  tries once more and warns you first.
 - **Line numbers and a status line.** A thin status line shows line, column, the character count
   and your selection, in the notes area and in every sticky note. The switch at its left end shows
   quiet line numbers beside the text. The notes area keeps one choice, all sticky notes together
@@ -626,6 +636,9 @@ editor needs for typing.
 - `Ctrl+K` or `Ctrl+Shift+P` in the main window: find a command by typing, for example "print",
   "blue" or "desktop"; the arrow keys choose, `Enter` runs it, `Escape` closes the search
 - `F11` in the main window: only the open note, and everything back (macOS: `Shift+Cmd+F`)
+- `Alt+click` or `Alt+Enter` on a note in the list: open it beside the others
+- `F6` and `Shift+F6` with notes side by side: next and previous note; `Shift+F11`: only this note,
+  and all of them back (macOS: `Option+Cmd+Return`)
 - `Ctrl+.` in a note of the main window: fold the section at the cursor away or open it
 - `Ctrl+Plus`, `Ctrl+Minus` or `Ctrl` and the mouse wheel over a note: larger or smaller text
 - `Ctrl+0`: normal text size
