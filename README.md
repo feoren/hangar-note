@@ -25,7 +25,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-light.png">
-  <img alt="The Hangar Note window: the sidebar with categories and colors, the list of notes, and a release checklist open beside it with line numbers" src="docs/images/hangar-note-dark.png">
+  <img alt="The Hangar Note window: the sidebar with categories and colors, the list of notes, and a release checklist open beside it" src="docs/images/hangar-note-dark.png">
 </picture>
 
 Hangar Note is a notes app for Windows. Write a note, tick off a list, put it on your desktop. There
@@ -63,6 +63,24 @@ agents: both show the same notes, and nothing has to be imported.
       </picture>
       <br><strong>An AI that writes in your note</strong><br>
       Ask for a change and watch it appear in the note. You keep it or discard it. <a href="docs/guide.md#chat-with-an-ai-in-a-note">The chat works through Hangar</a>, also with a model on your own computer.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-models-light.png">
+        <img alt="The window for choosing the model of the AI chat: a search, then the models under their providers Ollama and Claude, each provider with the place your text goes to; Claude Sonnet is chosen, and below it the thoroughness stands on Medium between Low and Maximum" src="docs/images/hangar-note-models-dark.png">
+      </picture>
+      <br><strong>The model you want</strong><br>
+      Choose from every model Hangar offers, by provider or with the search, and how thoroughly it works. The full choice needs Hangar 0.25.0 or later.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/hangar-note-find-replace-light.png">
+        <img alt="The note Release checklist with the bar for find and replace at its top: release is searched, 2 of 4 matches, launch stands in the field for the new text beside the buttons Replace and Replace all, and every match in the note is marked" src="docs/images/hangar-note-find-replace-dark.png">
+      </picture>
+      <br><strong>Find and replace</strong><br>
+      <code>Ctrl+F</code> finds every match in the open note, <code>Ctrl+H</code> replaces one or all of them. A single undo takes it all back.
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -164,6 +182,7 @@ needs a processor with AVX2 (most PCs since 2014).
 | `Win+Alt+F`        | search your notes from any program   |
 | `Win+Alt+V`        | turn the copied text into a note     |
 | `Ctrl+Shift+N`     | start a note in Hangar Note          |
+| `Ctrl+F`, `Ctrl+H` | find and replace in the open note    |
 | `Ctrl+B`, `Ctrl+I` | make text bold or italic             |
 | `Ctrl+Shift+9`     | turn a line into a checklist item    |
 | `Ctrl+K`           | link to another note                 |

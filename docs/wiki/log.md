@@ -1055,3 +1055,6 @@ Own search instead of a package, the focus rule, whole characters as places, and
 
 ## [2026-12-25] update | ADR 0056: a missing model comes back, a darker chat area
 An unused consent goes with a failed save and with a reset; a model that a list leaves out for a moment is taken up again; the chat area is darker than the note. Pages changed: decisions/0056-every-model-in-the-chat.md.
+
+## [2026-12-26] update | release-process: README scenes of 0.13.0
+Two new scenes, `models` and `find-replace`; the overview no longer shows line numbers. Pages changed: syntheses/release-process.md.

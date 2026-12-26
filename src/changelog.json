@@ -46,6 +46,20 @@
         "zh": "如果模型支持不同的思考深度，可以在 AI 聊天中设置，从低到最高。"
       },
       {
+        "de": "Die Stufen und die volle Modellauswahl brauchen Hangar 0.25.0 oder neuer.",
+        "en": "The levels and the full choice of models need Hangar 0.25.0 or later.",
+        "el": "Τα επίπεδα και η πλήρης επιλογή μοντέλων χρειάζονται Hangar 0.25.0 ή νεότερο.",
+        "es": "Los niveles y la selección completa de modelos necesitan Hangar 0.25.0 o posterior.",
+        "fr": "Les niveaux et le choix complet des modèles demandent Hangar 0.25.0 ou une version plus récente.",
+        "it": "I livelli e la scelta completa dei modelli richiedono Hangar 0.25.0 o successivo.",
+        "ja": "レベルとすべてのモデルの選択には Hangar 0.25.0 以降が必要です。",
+        "pl": "Poziomy i pełny wybór modeli wymagają Hangara 0.25.0 lub nowszego.",
+        "pt": "Os níveis e a escolha completa de modelos precisam do Hangar 0.25.0 ou mais recente.",
+        "ru": "Для уровней и полного выбора моделей нужен Hangar 0.25.0 или новее.",
+        "tr": "Düzeyler ve tüm model seçenekleri için Hangar 0.25.0 veya daha yeni bir sürüm gerekir.",
+        "zh": "思考级别和完整的模型选择需要 Hangar 0.25.0 或更高版本。"
+      },
+      {
         "de": "Deine Zustimmung für einen Anbieter im KI-Chat gilt für alle seine Modelle. In den Einstellungen kannst du sie zurücksetzen.",
         "en": "Your consent for a provider in the AI chat covers all of its models. You can reset it in the settings.",
         "el": "Η συγκατάθεσή σου για έναν πάροχο στη συνομιλία με AI ισχύει για όλα τα μοντέλα του. Μπορείς να την επαναφέρεις στις ρυθμίσεις.",
