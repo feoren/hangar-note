@@ -268,6 +268,132 @@ function listScene({ name, look = "hangar", width, menu = false, type, save = fa
   };
 }
 
+/**
+ * Text snippets, clean up and "show again later" (ADR 0072 to 0074): each view in both looks, wide
+ * and at 420 px.
+ */
+function toolsScenes() {
+  const rows = count(".note-row, .card-open", 4);
+  const drawer = (narrow, ready) =>
+    narrow
+      ? [{ run: click(`button[aria-label="${uiText("nav.show")}"]`), ready: shows(ready) }]
+      : [];
+  const palette = (label, ready) => [
+    {
+      run: `(() => {
+        ${DOC}.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", ctrlKey: true, bubbles: true, cancelable: true }));
+        return true;
+      })()`,
+      ready: shows(".command-palette[open] .command-row"),
+    },
+    { run: click(".command-palette[open] .command-row", uiText(label)), ready },
+  ];
+  const views = {
+    list: () => [{ ready: shows(".note-row-later") }],
+    later: (narrow) => [
+      ...drawer(narrow, '[data-focus-id="later"]'),
+      { run: click('[data-focus-id="later"]'), ready: count(".later-row", 2) },
+    ],
+    dialog: () => [
+      {
+        run: `(() => {
+          const row = ${DOC}.querySelector(".note-row, .card-open");
+          const box = row.getBoundingClientRect();
+          row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left + 40, clientY: box.top + 10 }));
+          return true;
+        })()`,
+        ready: shows(".popup-menu [role='menuitem']", uiText("snooze.menu")),
+      },
+      {
+        run: click(".popup-menu [role='menuitem']", uiText("snooze.menu")),
+        ready: shows(".snooze-dialog[open]"),
+      },
+    ],
+    cleanup: () => [
+      ...palette("cleanup.menu", count(".cleanup-row", 6)),
+      {
+        run: `(() => {
+          const boxes = ${DOC}.querySelectorAll(".cleanup-row input");
+          boxes[0].click();
+          boxes[1].click();
+          return true;
+        })()`,
+        ready: shows(".cleanup-actions"),
+      },
+    ],
+    settings: () => [
+      ...palette("snippets.manage", count(".snippet-row", 3)),
+      {
+        run: `(() => {
+          ${DOC}.querySelector(".snippets").scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: "true",
+      },
+    ],
+    compare: () => [
+      ...palette("cleanup.menu", count(".cleanup-row", 6)),
+      {
+        run: `(() => {
+          const details = ${DOC}.querySelector(".cleanup-compare");
+          details.querySelector("summary").click();
+          details.scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: shows(".cleanup-compare[open] pre"),
+      },
+    ],
+    form: () => [
+      ...palette("snippets.manage", count(".snippet-row", 3)),
+      {
+        run: `(() => {
+          ${DOC}.querySelectorAll(".snippet-row button")[0].click();
+          return true;
+        })()`,
+        ready: shows(".snippet-form"),
+      },
+      {
+        run: `(() => {
+          ${DOC}.querySelector(".snippet-form").scrollIntoView({ block: "center" });
+          return true;
+        })()`,
+        ready: "true",
+      },
+    ],
+    type: () => [
+      ...openNote("Release checklist"),
+      {
+        run: `(() => {
+          const content = ${DOC}.querySelector(".note-body .cm-content");
+          content.focus();
+          content.dispatchEvent(new KeyboardEvent("keydown", { key: "End", code: "End", keyCode: 35, ctrlKey: true, bubbles: true, cancelable: true }));
+          ${DOC}.execCommand("insertParagraph");
+          ${DOC}.execCommand("insertParagraph");
+          ${DOC}.execCommand("insertText", false, ";g");
+          return true;
+        })()`,
+        ready: count(".cm-tooltip-autocomplete li", 2),
+      },
+    ],
+  };
+  return Object.entries(views).flatMap(([view, steps]) =>
+    ["hangar", "paper"].flatMap((look) =>
+      [false, true].map((narrow) => {
+        const name = `tools-${view}-${look}${narrow ? "-narrow" : ""}`;
+        return {
+          name,
+          file: `hangar-note-${name}`,
+          check: true,
+          ...(narrow ? { width: 420, boot: rows } : {}),
+          maxBytes: 600 * KB,
+          look,
+          steps: [{ ready: rows }, ...steps(narrow)],
+        };
+      }),
+    ),
+  );
+}
+
 /** The name of the scene of a view: its place "day" is the view "today". */
 const viewName = (place) => (place === "day" ? "today" : place);
 
@@ -1410,6 +1536,7 @@ function sectionScenes() {
 }
 
 const SCENES = [
+  ...toolsScenes(),
   ...textScenes(),
   ...calmScenes(),
   ...introScenes(),

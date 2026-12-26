@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-note-snooze"
+description = "Enables the set_note_snooze command without any pre-configured scope."
+commands.allow = ["set_note_snooze"]
+
+[[permission]]
+identifier = "deny-set-note-snooze"
+description = "Denies the set_note_snooze command without any pre-configured scope."
+commands.deny = ["set_note_snooze"]

@@ -217,6 +217,8 @@ describe("the backend", () => {
       [
         ...own,
         "allow-get-settings",
+        // Reading the text snippets (ADR 0072).
+        "allow-list-snippets",
         "allow-locked-cancel-prompt",
         "allow-locked-copy",
         "allow-locked-draft",

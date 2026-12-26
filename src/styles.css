@@ -11156,3 +11156,317 @@ p.shared-line {
     display: none;
   }
 }
+
+/* ---- Text snippets in the settings (ADR 0072) ---- */
+
+.snippets {
+  align-items: flex-start;
+}
+
+.snippets .field-hint {
+  margin: 0;
+}
+
+.snippet-list {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 2px;
+  max-width: 520px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.snippet-row,
+.snippet-example p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.snippet-example {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.snippet-example p {
+  margin: 0;
+}
+
+.snippet-key {
+  flex: none;
+  max-width: 14ch;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snippet-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snippet-form {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 10px;
+  max-width: 520px;
+}
+
+.snippet-key-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.snippet-form input,
+.snippet-form textarea {
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.snippet-form input {
+  width: 100%;
+  max-width: 240px;
+  height: 32px;
+}
+
+.snippet-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.snippet-form input:focus,
+.snippet-form textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.snippet-form .field-hint {
+  margin: 0;
+}
+
+.snippet-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---- Show again later (ADR 0074) ---- */
+
+.snooze-note {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snooze-choices {
+  display: grid;
+  gap: 6px;
+}
+
+.snooze-choice {
+  justify-content: space-between;
+  min-height: 40px;
+}
+
+.snooze-day {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The icon alone, so the title keeps its room; a note that is back stands out. */
+.note-row-later.back {
+  color: var(--accent);
+}
+
+.later-row {
+  flex-wrap: wrap;
+}
+
+.later-row .trash-text {
+  flex: 1 1 220px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.later-row .note-row-title {
+  max-width: 100%;
+}
+
+.later-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---- Clean up (ADR 0073) ---- */
+
+.cleanup-section {
+  margin-bottom: 24px;
+}
+
+.cleanup-section > .due-heading,
+.cleanup-section > .field-hint {
+  margin-inline: 8px;
+}
+
+.cleanup-section > .field-hint {
+  margin-bottom: 8px;
+}
+
+.cleanup-count {
+  font-weight: 400;
+}
+
+.cleanup-row {
+  gap: 10px;
+}
+
+.cleanup-row input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.cleanup-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cleanup-row input:not(:disabled),
+.cleanup-row input:not(:disabled) + .cleanup-text {
+  cursor: pointer;
+}
+
+.cleanup-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cleanup-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cleanup-flag {
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  line-height: 18px;
+}
+
+.cleanup-flag.newest {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cleanup-group {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cleanup-compare {
+  margin: 4px 16px 0;
+  font-size: 12px;
+}
+
+.cleanup-compare summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cleanup-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cleanup-previews figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.cleanup-previews figcaption {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cleanup-previews pre {
+  max-height: 180px;
+  margin: 4px 0 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cleanup-more {
+  margin: 8px;
+}
+
+.cleanup-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.cleanup-foot:empty {
+  display: none;
+}
+
+.cleanup-foot p {
+  margin: 0;
+}
+
+.cleanup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cleanup-actions p {
+  flex: 1 1 200px;
+}

@@ -722,3 +722,12 @@ export function KeyboardIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/** A clock with its hand turned forward: "Show again later" (ADR 0074). */
+export function LaterIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.7-4M13.5 2.5V5H11M8 5.2V8l2 1.3" />
+    </Svg>
+  );
+}

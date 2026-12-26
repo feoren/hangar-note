@@ -11,6 +11,7 @@ import { DayPage, TaskRow } from "./DayParts";
 import { localNoon, recentNotes, todayItems, type DueItem } from "./dayViews";
 import { relativeTime } from "./format";
 import { useT, type Language } from "./i18n";
+import { isAway, isBack } from "./snooze";
 import { CalendarIcon } from "./icons";
 import type { NoteRef } from "./notes";
 import { todayTitle } from "./templates";
@@ -44,7 +45,13 @@ export function TodayPage(props: TodayPageProps) {
   const ids = useId();
   const today = useToday();
   const { load, retry, tick } = useTaskList(folders, refresh, onTick);
-  const recent = recentNotes(useNoteRows(folders, refresh), RECENT);
+  const rows = useNoteRows(folders, refresh);
+  // Notes put away stay out until their day; those back are named (ADR 0074).
+  const returned = rows.filter((row) => isBack(row.snooze, today));
+  const recent = recentNotes(
+    rows.filter((row) => !isAway(row.snooze, today) && !returned.includes(row)),
+    RECENT,
+  );
   const items = todayItems(load.state === "ready" ? load.groups : [], today);
 
   const list = (heading: string, rows: DueItem[], id: string, showDate: boolean) =>
@@ -119,6 +126,14 @@ export function TodayPage(props: TodayPageProps) {
       {list(t("tasks.group.today"), items.today, `${ids}-today`, false)}
       {load.state === "ready" && items.overdue.length === 0 && items.today.length === 0 && (
         <p className="day-free">{t("day.nothing")}</p>
+      )}
+      {returned.length > 0 && (
+        <section className="due-section" aria-labelledby={`${ids}-back`}>
+          <h2 id={`${ids}-back`} className="due-heading">
+            {t("list.back")}
+          </h2>
+          <ul className="day-notes">{returned.map(note)}</ul>
+        </section>
       )}
       {recent.length > 0 && (
         <section className="due-section" aria-labelledby={`${ids}-recent`}>

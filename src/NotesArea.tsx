@@ -60,6 +60,10 @@ import {
 } from "./shortcuts";
 import { EdgeToggle, Sidebar } from "./Sidebar";
 import { CalendarPage } from "./CalendarPage";
+import { CleanupPage } from "./CleanupPage";
+import { LaterPage } from "./LaterPage";
+import { SnoozeDialog } from "./SnoozeDialog";
+import { localDay } from "./templates";
 import { TasksPage } from "./TasksPage";
 import { TodayPage } from "./TodayPage";
 import { TeamLevel } from "./TeamLevel";
@@ -568,6 +572,16 @@ export function NotesArea({ app }: { app: AppSettings }) {
             }}
           />
         )}
+        {m.snooze.target !== null && (
+          <SnoozeDialog
+            title={m.snooze.target.title}
+            snooze={m.snooze.target.snooze}
+            language={m.language}
+            today={localDay(new Date(m.now))}
+            onChoose={m.snooze.choose}
+            onClose={m.snooze.closeDialog}
+          />
+        )}
         {licensesShown && (
           <Suspense fallback={null}>
             <LicensesDialog
@@ -638,6 +652,8 @@ function View({
     m.view === "tasks" ||
     m.view === "day" ||
     m.view === "calendar" ||
+    m.view === "later" ||
+    m.view === "cleanup" ||
     m.view === "versions" ||
     m.view === "sharedVersions"
   ) {
@@ -725,6 +741,39 @@ ${target.id}`}
               onOpenToday={m.openToday}
               onTick={m.tickTask}
               onMove={m.moveTaskDue}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "later" ? (
+            <LaterPage
+              folders={m.fullFolders}
+              mixed={m.mixed}
+              language={m.language}
+              theme={m.theme}
+              writable={m.writable}
+              refresh={m.outsideChanges + m.snooze.changes}
+              projectLabel={m.projectLabel}
+              onOpen={(ref) => void m.openNote(ref, true)}
+              onBringBack={(ref, title) => void m.snooze.put(ref, title, null)}
+              onChangeDay={(row) => {
+                m.snooze.openDialog({
+                  ref: { folder: { path: row.path }, id: row.id },
+                  title: row.title,
+                  snooze: row.snooze ?? null,
+                });
+              }}
+              onBack={m.backToNotes}
+            />
+          ) : m.view === "cleanup" ? (
+            <CleanupPage
+              folders={m.allFolders}
+              language={m.language}
+              theme={m.theme}
+              writable={m.writable}
+              projectLabel={m.projectLabel}
+              onOpen={(ref) => void m.openNote(ref, true)}
+              release={m.releaseNotes}
+              refresh={m.outsideChanges + m.snooze.changes}
+              onChanged={m.notesLeftOrCameBack}
               onBack={m.backToNotes}
             />
           ) : m.view === "archive" ? (

@@ -562,7 +562,9 @@ pub fn activate<R: Runtime>(
     tab: u32,
 ) -> Result<(), AppError> {
     let key = named(service, caller, tab)?;
-    switch_to(app, service, &key, Some((caller, tab)))
+    switch_to(app, service, &key, Some((caller, tab)))?;
+    windows::opened_by_person(service, &windows::folder_of(service, &key)?, &key.id);
+    Ok(())
 }
 
 /// Puts a tab of the caller's window at another place of its strip. Nothing has to save for it.
@@ -715,7 +717,9 @@ pub fn attach_by_hand<R: Runtime>(
 ) -> Result<(), AppError> {
     let key = NotesService::key(folder, id)?;
     if tabs::group_of(service.meta(), &key).is_some() {
-        return switch_to(app, service, &key, None);
+        switch_to(app, service, &key, None)?;
+        windows::opened_by_person(service, folder, id);
+        return Ok(());
     }
     let Some(front) = target(app, service, Some(&key)) else {
         return windows::open_sticky(app, service, folder, id);
@@ -741,6 +745,7 @@ pub fn attach_by_hand<R: Runtime>(
         }
         return Err(error);
     }
+    windows::opened_by_person(service, folder, id);
     windows::notify_hub(app);
     Ok(())
 }

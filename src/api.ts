@@ -55,10 +55,63 @@ export interface NoteRow {
   archived?: boolean;
   /** The inbox note (ADR 0068); left out by an older backend. */
   inbox?: boolean;
+  /** Put away until a day, or back from that (ADR 0074). */
+  snooze?: Snooze | null;
   /** Where its card lies in the paper look (ADR 0039); none for a card in the columns. */
   card?: CardPlace | null;
   /** The start of the content (at most 16 KiB). */
   preview: string;
+}
+
+/** A note put away until the day `until`; `seen`: the day it was opened after it came back. */
+export interface Snooze {
+  until: string;
+  seen?: string | null;
+}
+
+/** A text snippet (ADR 0072); the key without its `;`. */
+export interface Snippet {
+  id: string;
+  key: string;
+  text: string;
+}
+
+export interface SnippetList {
+  snippets: Snippet[];
+  /** A newer version wrote the file: it is shown, not changed. */
+  newer: boolean;
+}
+
+/** One note of the clean-up page (ADR 0073). */
+export interface CleanupNote {
+  folderKey: string;
+  path: string | null;
+  id: string;
+  title: string;
+  updatedAt: number | null;
+  /** The day it was last opened; `null` when that was not recorded yet. */
+  opened: string | null;
+  /** The file as the page read it: a note changed since is not deleted. */
+  version: string;
+  color: NoteColor;
+  preview: string;
+  pinned: boolean;
+  onDesktop: boolean;
+  inbox: boolean;
+  /** Put away until a day, or back from that; an "Undo" of the archive gives it back. */
+  snooze: Snooze | null;
+  tasks: boolean;
+  reminder: boolean;
+  files: boolean;
+  linked: boolean;
+}
+
+export interface CleanupScan {
+  empty: CleanupNote[];
+  duplicates: CleanupNote[][];
+  old: CleanupNote[];
+  cut: boolean;
+  cancelled: boolean;
 }
 
 export interface SearchHit {
@@ -75,6 +128,7 @@ export interface SearchHit {
   pinned?: boolean;
   archived?: boolean;
   inbox?: boolean;
+  snooze?: Snooze | null;
   card?: CardPlace | null;
   /** Found only in the text of one of its images (ADR 0051). */
   fromImage?: boolean;
@@ -91,6 +145,8 @@ export interface OpenedNote {
   onDesktop: boolean;
   /** In the archive (ADR 0032); left out by an older backend. */
   archived?: boolean;
+  /** Put away until a day, or back from that (ADR 0074). */
+  snooze?: Snooze | null;
   onTop: boolean;
   /** The sticky note turns see-through while not in use (ADR 0018); left out by an older backend. */
   seeThrough?: boolean;
@@ -995,6 +1051,11 @@ export const COMMAND_ERRORS = [
   "search-exists",
   "search-limit",
   "search-newer",
+  "snippet-key-invalid",
+  "snippet-text-invalid",
+  "snippet-exists",
+  "snippet-limit",
+  "snippet-newer",
   "category-limit",
   "set-exists",
   "set-limit",
@@ -1423,6 +1484,25 @@ export const setUpdateChecks = (enabled: boolean) =>
 export const setNoteTextSize = (size: number) => invoke<number>("set_note_text_size", { size });
 export const setTrayLabels = (labels: TrayLabels) => invoke<null>("set_tray_labels", { labels });
 export const setListSort = (sort: ListSort) => invoke<ListSort>("set_list_sort", { sort });
+export const listSnippets = () => invoke<SnippetList>("list_snippets");
+export const createSnippet = (key: string, text: string) =>
+  invoke<Snippet>("create_snippet", { key, text });
+export const updateSnippet = (id: string, key: string, text: string) =>
+  invoke<Snippet>("update_snippet", { id, key, text });
+export const deleteSnippet = (id: string) => invoke<null>("delete_snippet", { id });
+export const restoreSnippet = (id: string) => invoke<Snippet>("restore_snippet", { id });
+/** Puts a note away, or back with `null` (ADR 0074); answers what it had before. */
+export const setNoteSnooze = (folder: NoteFolder, id: string, snooze: Snooze | null) =>
+  invoke<Snooze | null>("set_note_snooze", { folder, id, snooze });
+/** The person opened a note that is back. */
+export const seeNoteSnooze = (folder: NoteFolder, id: string) =>
+  invoke<null>("see_note_snooze", { folder, id });
+export const cleanupScan = (folders: readonly NoteFolder[]) =>
+  invoke<CleanupScan>("cleanup_scan", { folders });
+export const cleanupCancel = () => invoke<null>("cleanup_cancel");
+export const cleanupDelete = (
+  notes: readonly { folder: NoteFolder; id: string; version: string }[],
+) => invoke<(string | null)[]>("cleanup_delete", { notes });
 export const listSavedSearches = () => invoke<SavedSearch[]>("list_saved_searches");
 export const createSavedSearch = (name: string, query: string) =>
   invoke<SavedSearch>("create_saved_search", { name, query });

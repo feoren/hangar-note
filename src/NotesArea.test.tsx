@@ -147,6 +147,8 @@ const api = vi.hoisted(() => ({
   setNoteTextSize: vi.fn(),
   listArchive: vi.fn(),
   setNoteArchived: vi.fn(),
+  setNoteSnooze: vi.fn(),
+  seeNoteSnooze: vi.fn(),
   listTrash: vi.fn(),
   findTodayNote: vi.fn<(day: string, title: string) => Promise<unknown>>(),
   createTodayNote: vi.fn(),
@@ -343,6 +345,8 @@ vi.mock("./api", async (importOriginal) => ({
   setNoteCards: api.setNoteCards,
   listArchive: api.listArchive,
   setNoteArchived: api.setNoteArchived,
+  setNoteSnooze: api.setNoteSnooze,
+  seeNoteSnooze: api.seeNoteSnooze,
   findTodayNote: api.findTodayNote,
   createTodayNote: api.createTodayNote,
   projectBranch: api.projectBranch,
@@ -4850,13 +4854,14 @@ describe.each(ALL_LOOKS)("notes area, the sidebar in the look %s", (look) => {
     await render(look);
     const row = Array.from(container.querySelectorAll<HTMLButtonElement>(".nav-foot button"));
     expect(row.map((item) => [item.getAttribute("aria-label"), item.title])).toEqual([
+      [t("later.title"), t("later.title")],
       [t("archive.title"), t("archive.title")],
       [t("notes.trash"), t("notes.trash")],
       [t("notes.settings"), t("notes.settings")],
       [t("nav.darkTheme"), t("nav.darkTheme")],
     ]);
     // Icons only: no visible text.
-    expect(row.map((item) => item.textContent)).toEqual(["", "", "", ""]);
+    expect(row.map((item) => item.textContent)).toEqual(["", "", "", "", ""]);
     await click(navItem(t("notes.settings")));
     expect(currentPlaces()).toEqual([t("notes.settings")]);
     expect(navItem(t("notes.settings")).getAttribute("aria-current")).toBe("page");
@@ -5970,6 +5975,7 @@ describe("notes area: the sidebar's colors", () => {
       "categories-new",
       "color:mint",
       "color:sky",
+      "later",
       "archive",
       "trash",
       "settings",
@@ -11854,5 +11860,104 @@ describe("notes area: focus mode, outline and folding (ADR 0063)", () => {
     await settle();
     expect(focused()).toBe(false);
     expect(container.querySelector(".locked-note")).toBeNull();
+  });
+});
+
+describe.each(ALL_LOOKS)("notes area, show again later in the look %s (ADR 0074)", (look) => {
+  it("puts a note away from the row's menu and takes it back with Undo", async () => {
+    api.setNoteSnooze.mockResolvedValue(null);
+    await render(look);
+    await openRowMenu("Projekt");
+    await click(menuItem(t("snooze.menu")));
+    const tomorrow = container.querySelector<HTMLButtonElement>(".snooze-choice");
+    if (!tomorrow) throw new Error("no choice");
+    api.listNotes.mockResolvedValue([
+      row(A, "Einkaufen", "mint"),
+      row(B, "Projekt", "sky", { snooze: { until: "9999-12-31" } }),
+    ]);
+    await click(tomorrow);
+    expect(JSON.stringify(api.setNoteSnooze.mock.calls.at(-1))).toMatch(
+      /"until":"\d{4}-\d{2}-\d{2}"/,
+    );
+    expect(titles()).toEqual(["Einkaufen"]);
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint"), row(B, "Projekt", "sky")]);
+    await click(button(t("notes.undo")));
+    expect(api.setNoteSnooze).toHaveBeenLastCalledWith(GENERAL, B, null);
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+  });
+
+  it("keeps the note and says so when it cannot be put away", async () => {
+    api.setNoteSnooze.mockRejectedValue("read-only");
+    await render(look);
+    await openRowMenu("Projekt");
+    await click(menuItem(t("snooze.menu")));
+    const tomorrow = container.querySelector<HTMLButtonElement>(".snooze-choice");
+    if (!tomorrow) throw new Error("no choice");
+    await click(tomorrow);
+    expect(titles()).toEqual(["Einkaufen", "Projekt"]);
+    expect(() => button(t("notes.undo"))).toThrow();
+  });
+});
+
+describe.each(ALL_LOOKS)("notes area, a note put away elsewhere in the look %s", (look) => {
+  const back = { until: "2000-01-01" };
+  const rows = () => [
+    row(A, "Einkaufen", "mint"),
+    row(B, "Projekt", "sky", { snooze: back }),
+    row(C, "Ideen", "rose", { snooze: back }),
+  ];
+
+  beforeEach(() => {
+    api.setNoteSnooze.mockResolvedValue(null);
+    api.seeNoteSnooze.mockResolvedValue(null);
+    api.listNotes.mockResolvedValue(rows());
+  });
+
+  it("gets its day back with Undo after the archive (ADR 0074)", async () => {
+    await render(look);
+    await openRowMenu("Projekt");
+    await click(menuItem(t("archive.move")));
+    await click(button(t("notes.undo")));
+    expect(api.setNoteArchived).toHaveBeenLastCalledWith(GENERAL, B, false);
+    expect(api.setNoteSnooze).toHaveBeenCalledWith(GENERAL, B, back);
+  });
+
+  it("gets its day back with Undo after several were archived", async () => {
+    await render(look);
+    await chooseRows("Projekt", "Ideen");
+    await click(barButton(t("archive.move")));
+    await click(button(t("notes.undo")));
+    expect(api.setNoteSnooze).toHaveBeenCalledWith(GENERAL, B, back);
+    expect(api.setNoteSnooze).toHaveBeenCalledWith(GENERAL, C, back);
+  });
+
+  it("gets the other days back when one cannot be set again", async () => {
+    await render(look);
+    await chooseRows("Projekt", "Ideen");
+    await click(barButton(t("archive.move")));
+    api.setNoteSnooze.mockRejectedValueOnce("read-only");
+    await click(button(t("notes.undo")));
+    expect(api.setNoteSnooze).toHaveBeenCalledTimes(2);
+  });
+
+  it("is known when the note is opened from outside the list", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Fern", { snooze: { until: "9999-12-31" } })),
+    );
+    api.takeHubRequests.mockResolvedValueOnce([{ kind: "openNote", folder: null, id: C }]);
+    await render(look);
+    await click(button(t("notes.more")));
+    expect(menuItem(t("snooze.change"))).toBeDefined();
+  });
+
+  it("is marked as seen when a returned one is opened from outside the list", async () => {
+    api.listNotes.mockResolvedValue([row(A, "Einkaufen", "mint")]);
+    api.readNote.mockImplementation((_folder: unknown, id: string) =>
+      Promise.resolve(opened(id, "Fern", { snooze: back })),
+    );
+    api.takeHubRequests.mockResolvedValueOnce([{ kind: "openNote", folder: null, id: C }]);
+    await render(look);
+    expect(api.seeNoteSnooze).toHaveBeenCalledWith(GENERAL, C);
   });
 });

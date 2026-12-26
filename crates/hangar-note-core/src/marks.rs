@@ -8,6 +8,7 @@
 //!   "pinned": { "general": ["<note id>"] },
 //!   "archived": { "general": ["<note id>"] },
 //!   "today": { "day": "2026-11-29", "note": "<note id>" },
+//!   "snoozed": { "general": { "<note id>": { "until": "2026-12-01" } } },
 //!   "branches": { "<repository key>": { "feature/x": { "scope": "<scope key>", "note": "<note id>" } } } }
 //! ```
 //!
@@ -129,6 +130,24 @@ pub struct InboxRecord {
     pub note: String,
 }
 
+/// A note put away until a day (ADR 0074). `seen` is the day it was first opened after it came
+/// back; its mark in the list ends with that day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Snooze {
+    pub until: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<String>,
+}
+
+impl Snooze {
+    fn valid(&self) -> bool {
+        valid_day(&self.until) && self.seen.as_deref().is_none_or(valid_day)
+    }
+}
+
+/// Scope key, then note ID, then when it comes back.
+type Snoozes = BTreeMap<String, BTreeMap<String, Snooze>>;
+
 /// Repository key, then branch name, then its note.
 type BranchRecords = BTreeMap<String, BTreeMap<String, BranchRecord>>;
 
@@ -142,6 +161,7 @@ pub struct Marks {
     today: Option<TodayRecord>,
     branches: BranchRecords,
     inbox: Option<InboxRecord>,
+    snoozed: Snoozes,
     /// Fields of a newer build at the top of the file.
     extra: Map<String, Value>,
 }
@@ -159,6 +179,8 @@ struct OnDisk<'a> {
     branches: &'a BranchRecords,
     #[serde(skip_serializing_if = "Option::is_none")]
     inbox: &'a Option<InboxRecord>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    snoozed: &'a Snoozes,
     #[serde(flatten)]
     extra: &'a Map<String, Value>,
 }
@@ -278,6 +300,28 @@ fn has_unlisted(
         .is_some_and(|notes| notes.iter().any(|note| !listed.contains(note.as_str())))
 }
 
+/// The records of a `snoozed` object, each checked (the file is untrusted).
+fn parse_snoozes(scopes: Map<String, Value>) -> Snoozes {
+    let mut kept = Snoozes::new();
+    for (scope, notes) in scopes {
+        let Value::Object(notes) = notes else {
+            continue;
+        };
+        if !is_folder_key(&scope) {
+            continue;
+        }
+        for (note, record) in notes {
+            match serde_json::from_value::<Snooze>(record) {
+                Ok(snooze) if snooze.valid() && canonical_id(&note) => {
+                    kept.entry(scope.clone()).or_default().insert(note, snooze);
+                }
+                _ => {}
+            }
+        }
+    }
+    kept
+}
+
 impl Document for Marks {
     const MAX_BYTES: usize = MAX_MARKS_BYTES;
 
@@ -307,7 +351,13 @@ impl Document for Marks {
             Some(Value::Object(branches)) => branches,
             Some(_) => return None,
         };
+        let snoozed = match top.remove("snoozed") {
+            None => Map::new(),
+            Some(Value::Object(snoozed)) => snoozed,
+            Some(_) => return None,
+        };
         let mut marks = Self {
+            snoozed: parse_snoozes(snoozed),
             pinned: parse_note_sets(pinned),
             archived: parse_note_sets(archived),
             branches: parse_branches(branches),
@@ -341,6 +391,7 @@ impl Document for Marks {
             today: &self.today,
             branches: &self.branches,
             inbox: &self.inbox,
+            snoozed: &self.snoozed,
             extra: &self.extra,
         })
     }
@@ -381,6 +432,10 @@ impl Marks {
             return Err(MarkError::InvalidId);
         }
         set_member(&mut self.archived, scope, note, archived);
+        // The archive is where it was put now; it does not come back on its own.
+        if archived {
+            self.drop_snooze(scope, note);
+        }
         Ok(archived)
     }
 
@@ -414,6 +469,65 @@ impl Marks {
             self.inbox = None;
         }
         Ok(inbox)
+    }
+
+    pub fn snooze(&self, scope: &str, note: &str) -> Option<&Snooze> {
+        self.snoozed.get(scope)?.get(note)
+    }
+
+    fn drop_snooze(&mut self, scope: &str, note: &str) {
+        if let Some(notes) = self.snoozed.get_mut(scope) {
+            notes.remove(note);
+            if notes.is_empty() {
+                self.snoozed.remove(scope);
+            }
+        }
+    }
+
+    /// Puts a note away until a day, or back with `None` (also what "Undo" writes); answers what
+    /// it had before. Putting it away takes it out of the archive.
+    pub fn set_snooze(
+        &mut self,
+        scope: &str,
+        note: &str,
+        snooze: Option<Snooze>,
+    ) -> Result<Option<Snooze>, MarkError> {
+        if !is_folder_key(scope) || !canonical_id(note) {
+            return Err(MarkError::InvalidId);
+        }
+        if snooze.as_ref().is_some_and(|snooze| !snooze.valid()) {
+            return Err(MarkError::InvalidDay);
+        }
+        let before = self.snooze(scope, note).cloned();
+        match snooze {
+            Some(snooze) => {
+                set_member(&mut self.archived, scope, note, false);
+                self.snoozed
+                    .entry(scope.to_owned())
+                    .or_default()
+                    .insert(note.to_owned(), snooze);
+            }
+            None => self.drop_snooze(scope, note),
+        }
+        Ok(before)
+    }
+
+    /// The person opened a note on `day`: one that is back keeps that as the day it was seen. One
+    /// put away anew meanwhile (a later day) stays untouched.
+    pub fn see_snooze(&mut self, scope: &str, note: &str, day: &str) -> Result<(), MarkError> {
+        if !valid_day(day) {
+            return Err(MarkError::InvalidDay);
+        }
+        if let Some(snooze) = self
+            .snoozed
+            .get_mut(scope)
+            .and_then(|notes| notes.get_mut(note))
+        {
+            if snooze.seen.is_none() && snooze.until.as_str() <= day {
+                snooze.seen = Some(day.to_owned());
+            }
+        }
+        Ok(())
     }
 
     /// The note of `day`, if one was recorded for it.
@@ -494,6 +608,11 @@ impl Marks {
         }
         carry_member(&mut self.pinned, scope, from, to);
         carry_member(&mut self.archived, scope, from, to);
+        if let Some(notes) = self.snoozed.get_mut(scope) {
+            if let Some(snooze) = notes.remove(from) {
+                notes.insert(to.to_owned(), snooze);
+            }
+        }
         if self.is_inbox(scope, from) {
             self.inbox = Some(InboxRecord {
                 scope: scope.to_owned(),
@@ -522,6 +641,7 @@ impl Marks {
                 }
             }
         }
+        self.drop_snooze(scope, note);
         if scope == GENERAL_KEY && self.today.as_ref().is_some_and(|r| r.note == note) {
             self.today = None;
         }
@@ -553,13 +673,23 @@ impl Marks {
             .inbox
             .as_ref()
             .is_some_and(|record| record.scope == scope && !listed.contains(record.note.as_str()));
-        pinned || today || branches || inbox
+        let snoozed = self
+            .snoozed
+            .get(scope)
+            .is_some_and(|notes| notes.keys().any(|note| !listed.contains(note.as_str())));
+        pinned || today || branches || inbox || snoozed
     }
 
     /// Drops the marks of the scope's notes that are not in `keep` (its notes and its trash).
     pub fn prune(&mut self, scope: &str, keep: &BTreeSet<String>) {
         prune_members(&mut self.pinned, scope, keep);
         prune_members(&mut self.archived, scope, keep);
+        if let Some(notes) = self.snoozed.get_mut(scope) {
+            notes.retain(|note, _| keep.contains(note));
+            if notes.is_empty() {
+                self.snoozed.remove(scope);
+            }
+        }
         if scope == GENERAL_KEY
             && self
                 .today
@@ -612,6 +742,90 @@ mod tests {
         marks.forget_note("general", N1);
         assert_eq!(marks.inbox(), None);
         assert!(marks.set_inbox("x", N1, true).is_err());
+    }
+
+    fn until(day: &str) -> Option<Snooze> {
+        Some(Snooze {
+            until: day.to_owned(),
+            seen: None,
+        })
+    }
+
+    #[test]
+    fn a_snooze_answers_what_was_before_and_follows_the_note() {
+        let mut marks = Marks::default();
+        assert_eq!(
+            marks
+                .set_snooze("general", N1, until("2026-12-01"))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            marks
+                .set_snooze("general", N1, until("2026-12-02"))
+                .unwrap(),
+            until("2026-12-01")
+        );
+        marks.carry_over("general", N1, N2);
+        assert!(marks.snooze("general", N1).is_none());
+        assert_eq!(marks.snooze("general", N2), until("2026-12-02").as_ref());
+        let read = Marks::parse(&marks.to_bytes().unwrap()).unwrap();
+        assert_eq!(read, marks);
+        assert!(marks.has_others("general", &HashSet::new()));
+        marks.prune("general", &[N2.to_owned()].into());
+        assert!(marks.snooze("general", N2).is_some());
+        marks.prune("general", &BTreeSet::new());
+        assert!(marks.snooze("general", N2).is_none());
+        assert!(matches!(
+            marks.set_snooze("general", N1, until("2026-02-30")),
+            Err(MarkError::InvalidDay)
+        ));
+        assert!(marks.set_snooze("../x", N1, None).is_err());
+    }
+
+    #[test]
+    fn archiving_and_locking_end_a_snooze_and_snoozing_leaves_the_archive() {
+        let mut marks = Marks::default();
+        marks.set_archived("general", N1, true).unwrap();
+        marks
+            .set_snooze("general", N1, until("2026-12-01"))
+            .unwrap();
+        assert!(!marks.is_archived("general", N1));
+        marks.set_archived("general", N1, true).unwrap();
+        assert!(marks.snooze("general", N1).is_none());
+        marks
+            .set_snooze("general", N2, until("2026-12-01"))
+            .unwrap();
+        marks.forget_note("general", N2);
+        assert!(marks.snooze("general", N2).is_none());
+    }
+
+    #[test]
+    fn a_note_is_seen_only_once_it_is_back() {
+        let mut marks = Marks::default();
+        marks
+            .set_snooze("general", N1, until("2026-12-01"))
+            .unwrap();
+        marks.see_snooze("general", N1, "2026-11-30").unwrap();
+        assert_eq!(marks.snooze("general", N1).unwrap().seen, None);
+        marks.see_snooze("general", N1, "2026-12-03").unwrap();
+        marks.see_snooze("general", N1, "2026-12-04").unwrap();
+        assert_eq!(
+            marks.snooze("general", N1).unwrap().seen.as_deref(),
+            Some("2026-12-03")
+        );
+    }
+
+    #[test]
+    fn broken_snoozes_are_dropped_one_by_one() {
+        let json = serde_json::json!({ "version": 1, "snoozed": {
+            "general": { N1: { "until": "2026-12-01" }, N2: { "until": "soon" }, "x": 1 },
+            "../evil": { N1: { "until": "2026-12-01" } }
+        }});
+        let marks = Marks::parse(json.to_string().as_bytes()).unwrap();
+        assert!(marks.snooze("general", N1).is_some());
+        assert!(marks.snooze("general", N2).is_none());
+        assert_eq!(marks.snoozed.len(), 1);
     }
 
     #[test]

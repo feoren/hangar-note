@@ -444,6 +444,8 @@ describe("shared notes on the desktop", () => {
       "allow-hangar-waiting",
       // The chat in the note (ADR 0050): the backend takes the note from the window.
       ...chat,
+      // Reading the text snippets (ADR 0072); changing them stays with the notes area.
+      "allow-list-snippets",
     ]);
   });
 
@@ -714,6 +716,44 @@ describe("dictation (ADR 0049)", () => {
       "allow-dictation-install-model",
       "allow-dictation-cancel-install",
       "allow-dictation-remove-model",
+    ]);
+  });
+});
+
+describe("text snippets, clean up and show again later (ADR 0072 to 0074)", () => {
+  const files = () =>
+    readdirSync(join(import.meta.dirname, "..", "src-tauri", "capabilities"))
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => `capabilities/${file}`);
+  const holders = (permission: string) =>
+    files()
+      .filter((file) =>
+        JSON.stringify(field(readConfig(file), "permissions")).includes(`"${permission}"`),
+      )
+      .sort();
+
+  it("lets only the notes area change anything", () => {
+    for (const command of [
+      "create-snippet",
+      "update-snippet",
+      "delete-snippet",
+      "restore-snippet",
+      "set-note-snooze",
+      "see-note-snooze",
+      "cleanup-scan",
+      "cleanup-cancel",
+      "cleanup-delete",
+    ]) {
+      expect(holders(`allow-${command}`), command).toEqual(["capabilities/hub.json"]);
+    }
+  });
+
+  it("lets the windows that write notes read the snippets, and no other", () => {
+    expect(holders("allow-list-snippets")).toEqual([
+      "capabilities/hub.json",
+      "capabilities/locked-note.json",
+      "capabilities/note.json",
+      "capabilities/shared-note.json",
     ]);
   });
 });

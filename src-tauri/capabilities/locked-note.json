@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "locked-note",
-  "description": "A locked note on the desktop (label locked-note-<n>, ADR 0053): whether the notes are open, unlocking with Windows Hello right after a click, reading and saving its own note while they are, copying from it out of the clipboard history, locking now, reporting its cover, closing itself, opening the notes area, the settings, showing itself once loaded, moving the frameless window by its header and listening to the backend's events. The backend takes the note from its own record of the window; the window never names one. It gets no recovery code, no set-up, no list and none of the commands of other notes: no chat, no sending to Hangar, no export and no plain copy.",
+  "description": "A locked note on the desktop (label locked-note-<n>, ADR 0053): whether the notes are open, unlocking with Windows Hello right after a click, reading and saving its own note while they are, copying from it out of the clipboard history, locking now, reporting its cover, closing itself, opening the notes area, the settings, showing itself once loaded, moving the frameless window by its header, reading the text snippets for its editor (ADR 0072) and listening to the backend's events. The backend takes the note from its own record of the window; the window never names one. It gets no recovery code, no set-up, no list and none of the commands of other notes: no chat, no sending to Hangar, no export and no plain copy.",
   "windows": [
     "locked-note-*"
   ],
@@ -24,6 +24,7 @@
     "allow-locked-set-names",
     "allow-open-hub",
     "allow-get-settings",
-    "allow-window-ready"
+    "allow-window-ready",
+    "allow-list-snippets"
   ]
 }

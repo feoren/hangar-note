@@ -8,7 +8,14 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { changeNotes, isReadOnly, type BulkChange, type Category, type NoteTarget } from "./api";
+import {
+  changeNotes,
+  isReadOnly,
+  setNoteSnooze,
+  type BulkChange,
+  type Category,
+  type NoteTarget,
+} from "./api";
 import type { Direction } from "./cardLayout";
 import { swatchVariables, type NoteColor, type Theme } from "./colors";
 import { errorMessage } from "./errors";
@@ -380,6 +387,23 @@ export function useSelection(env: SelectionEnv) {
     e.report(notice);
   };
 
+  /** The archive ended the day these notes were put away until; "Undo" gives it back. */
+  const putAwayAgain = async (rows: readonly Row[]): Promise<void> => {
+    const away = rows.filter((row) => row.snooze != null);
+    if (away.length === 0) return;
+    // One that fails must not cost the others their day; the first failure is told.
+    let wrong: unknown = null;
+    for (const row of away) {
+      try {
+        await setNoteSnooze(row.folder, row.id, row.snooze ?? null);
+      } catch (error) {
+        wrong ??= error;
+      }
+    }
+    if (wrong !== null) envRef.current.fail(wrong);
+    await envRef.current.afterBulk();
+  };
+
   /** Takes back what an action did (`done`: the rows as they were before it). */
   const takeBack = (op: BulkOp, done: readonly Row[], name: string): Promise<void> =>
     enqueue(async () => {
@@ -388,6 +412,7 @@ export function useSelection(env: SelectionEnv) {
         return;
       }
       const result = await runHeld(done, stepOf(op).revert);
+      if (op.kind === "archive") await putAwayAgain(result.done);
       // Taken back: each note is as it was before the action.
       for (const row of result.done) settled.current.set(noteKey(row), row);
       if (op.kind === "color") {

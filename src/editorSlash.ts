@@ -118,6 +118,11 @@ function around(state: EditorState, pos: number): { plain: boolean; table: boole
   return { plain, table };
 }
 
+/** Whether `pos` lies in an address, a link target or HTML. */
+export function plainPlace(state: EditorState, pos: number): boolean {
+  return around(state, pos).plain;
+}
+
 /** Writes the entry over the typed word, `from` (the "/") to `to`. */
 function insert(view: EditorView, entry: SlashEntry, from: number, to: number): void {
   const { state } = view;
@@ -228,7 +233,11 @@ export function slashSource({ links }: SlashOptions): CompletionSource {
   };
 }
 
-/** Tab takes the chosen entry of the "/" menu; other lists leave Tab as it was. */
+/**
+ * Tab takes the chosen entry of the "/" menu or of the snippets (ADR 0072); other lists leave Tab
+ * as it was.
+ */
 export function acceptSlash(view: EditorView): boolean {
-  return currentCompletions(view.state)[0]?.type === "slash" && acceptCompletion(view);
+  const type = currentCompletions(view.state)[0]?.type;
+  return (type === "slash" || type === "snippet-text") && acceptCompletion(view);
 }

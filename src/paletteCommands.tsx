@@ -36,6 +36,7 @@ import {
   ItalicIcon,
   KeyboardIcon,
   LineNumbersIcon,
+  LaterIcon,
   LinkIcon,
   LockIcon,
   MoonIcon,
@@ -68,6 +69,7 @@ import {
   UpdateIcon,
 } from "./icons";
 import type { MenuItem } from "./PopupMenu";
+import { askSection } from "./settingsSections";
 import { chatShortcutLabel, foldShortcutLabel, shortcutLabel } from "./shortcuts";
 import { dotStyle, PLATFORM, type NotesModel } from "./useNotesArea";
 
@@ -95,6 +97,10 @@ const DRESS: Readonly<Partial<Record<string, Dress>>> = {
   attach: { icon: <DesktopIcon size={SIZE} />, words: "palette.words.attach" },
   pin: { icon: <PinIcon size={SIZE} />, words: "palette.words.pin" },
   inbox: { icon: <InboxIcon size={SIZE} />, words: "palette.words.inbox" },
+  snooze: { icon: <LaterIcon size={SIZE} />, words: "palette.words.later" },
+  cleanup: { icon: <TidyIcon size={SIZE} />, words: "palette.words.cleanup" },
+  "place:later": { icon: <LaterIcon size={SIZE} />, words: "palette.words.later" },
+  snippets: { icon: <PencilIcon size={SIZE} />, words: "palette.words.snippets" },
   archive: { icon: <ArchiveIcon size={SIZE} />, words: "palette.words.archive" },
   unarchive: { icon: <ArchiveIcon size={SIZE} />, words: "palette.words.archive" },
   rename: { icon: <PencilIcon size={SIZE} />, words: "palette.words.rename" },
@@ -250,6 +256,15 @@ export function paletteCommands({
           .flatMap((item) => fromItem(item, item.key === "manage" ? undefined : "palette.template"))
       : []),
     ...places(),
+    make({
+      id: "snippets",
+      group: "general",
+      label: t("snippets.manage"),
+      run: () => {
+        askSection("notes");
+        m.openPlace("settings");
+      },
+    }),
     ...m.savedSearches.list.map((search) =>
       make({
         id: `search:${search.id}`,
@@ -417,6 +432,7 @@ export function paletteCommands({
       day: "day.today",
       calendar: "calendar.title",
       tasks: "tasks.title",
+      later: "later.title",
       archive: "archive.title",
       trash: "notes.trash",
       locked: "locked.title",
@@ -432,15 +448,16 @@ export function paletteCommands({
           },
         }),
       ),
-      ...(["day", "calendar", "tasks", "archive", "trash", "locked"] as const).map((place) =>
-        make({
-          id: `place:${place}`,
-          group: "general",
-          label: t("palette.goTo", { name: t(names[place]) }),
-          run: () => {
-            m.openPlace(place);
-          },
-        }),
+      ...(["day", "calendar", "tasks", "later", "archive", "trash", "locked"] as const).map(
+        (place) =>
+          make({
+            id: `place:${place}`,
+            group: "general",
+            label: t("palette.goTo", { name: t(names[place]) }),
+            run: () => {
+              m.openPlace(place);
+            },
+          }),
       ),
     ];
   }

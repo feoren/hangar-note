@@ -40,6 +40,7 @@ pub mod note_chat;
 pub mod notes;
 pub mod notices;
 pub mod ocr_child;
+pub mod opened;
 pub mod palette;
 #[cfg(unix)]
 pub mod private_dirs;
@@ -56,6 +57,7 @@ pub mod service;
 pub mod sets;
 pub mod settings;
 pub mod snap;
+pub mod snippets;
 pub mod sync_root;
 pub mod tasks;
 pub mod templates;
@@ -94,6 +96,10 @@ const DEV_TEMPLATES_FILE: &str = ".hangar-note-templates.json";
 const DEV_SETS_FILE: &str = ".hangar-note-sets.json";
 /// `searches.json` of a development root (ADR 0061), for the same reason.
 const DEV_SEARCHES_FILE: &str = ".hangar-note-searches.json";
+/// `opened.json` of a development root (ADR 0073), for the same reason.
+const DEV_OPENED_FILE: &str = ".hangar-note-opened.json";
+/// `snippets.json` of a development root (ADR 0072), for the same reason.
+const DEV_SNIPPETS_FILE: &str = ".hangar-note-snippets.json";
 
 /// Hangar Note's local data folder, without Tauri (for the `capture` client): the one the app's
 /// setup resolves, so a debug client with [`access::DATA_ENV`] talks to the isolated app only.
@@ -156,6 +162,10 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
         RootKind::Hangar => data_dir.join(saved_searches::SEARCHES_FILE),
         RootKind::Development => root.path.join(DEV_SEARCHES_FILE),
     };
+    let opened_path = match root.kind {
+        RootKind::Hangar => data_dir.join(opened::OPENED_FILE),
+        RootKind::Development => root.path.join(DEV_OPENED_FILE),
+    };
     let gate = AccessGate::open(root.clone());
     let writes = MetaWrites::for_access(gate.current() == Access::Writable);
     let store = NotesStore::new(&root.path, gate.writable_flag());
@@ -170,8 +180,17 @@ pub fn open_notes(root: &NotesRoot, data_dir: &Path) -> (AccessGate, NotesServic
             templates::TemplateStore::open(&templates_path, writes),
         )
         .with_history(history::HistoryStore::open(&history_dir(root, data_dir)))
-        .with_saved_searches(saved_searches::SearchStore::open(&searches_path, writes)),
+        .with_saved_searches(saved_searches::SearchStore::open(&searches_path, writes))
+        .with_opened(opened::OpenedStore::open(&opened_path, writes)),
     )
+}
+
+/// Where the text snippets of `root` live (ADR 0072): beside the other data of this app's own.
+pub fn snippets_path(root: &NotesRoot, data_dir: &Path) -> PathBuf {
+    match root.kind {
+        RootKind::Hangar => data_dir.join(snippets::SNIPPETS_FILE),
+        RootKind::Development => root.path.join(DEV_SNIPPETS_FILE),
+    }
 }
 
 /// Where the desk sets of `root` live (ADR 0048): beside the other data of this app's own.
