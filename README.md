@@ -1,5 +1,8 @@
 <p align="center">
-  <a href="https://www.hangarverse.com/products/note"><img src="https://raw.githubusercontent.com/feoren/feoren/main/assets/logos/hangar-note.svg" alt="Hangar Note logo" width="96" height="96"></a>
+  <a href="https://www.hangarverse.com/products/note"><picture>
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/feoren/feoren/main/assets/family/hangar-note-light.webp">
+    <img src="https://raw.githubusercontent.com/feoren/feoren/main/assets/family/hangar-note-dark.webp" alt="Hangar Note: a hall shaped like an N with notes pinned to it, and below it the app with the note list and an open release checklist" width="100%">
+  </picture></a>
 </p>
 
 <h1 align="center">Hangar Note</h1>
